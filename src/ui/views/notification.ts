@@ -44,9 +44,8 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   const { match, settings, services, i18n, fetcher, sessionStorage, currentHost, currentPathname, onClose } = options;
   const service = match.service;
 
-  // Create shadow host
+  // Create shadow host (append to body after the full shadow tree is assembled)
   const shadowHost = createShadowHost();
-  appendToBody(shadowHost);
   // Closed so page scripts (and session-replay tools) can't read the saved SpennID
   const shadowRoot = shadowHost.attachShadow({ mode: "closed" });
 
@@ -133,9 +132,8 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   content.appendChild(hideSiteLink);
   body.appendChild(content);
 
-  // Settings panel
-  const settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
-  body.appendChild(settingsPanel);
+  // Settings panel is built lazily on first open to avoid ~80 idle DOM nodes
+  let settingsPanel: HTMLDivElement | null = null;
 
   // Info link
   const infoLink = document.createElement("a");
@@ -152,15 +150,21 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   container.appendChild(infoLink);
   shadowRoot.appendChild(container);
 
-  // Apply initial minimized state
+  // Apply initial minimized state before mounting so there is no initial collapse flash
   if (settings.getStartMinimized()) {
     container.classList.add("minimized");
   }
 
+  // Mount fully assembled shadow tree in a single style/layout pass
+  appendToBody(shadowHost);
+
   // Event handlers
   let draggableCleanup: CleanupFunction | null = null;
+  let isClosed = false;
 
   function closeNotification() {
+    if (isClosed) return;
+    isClosed = true;
     draggableCleanup?.();
     shadowHost.remove();
     document.removeEventListener("keydown", handleKeydown);
@@ -182,6 +186,10 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   // Settings toggle
   const openSettings = (e: Event) => {
     e.stopPropagation();
+    if (!settingsPanel) {
+      settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
+      body.appendChild(settingsPanel);
+    }
     content.classList.add("hidden");
     settingsPanel.classList.add("active");
     // The inline field may have saved an ID since the panel was built
@@ -236,10 +244,14 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   ) {
     const originalHref = actionBtn.getAttribute("href") || "";
     const originalText = actionBtn.childNodes[0]?.textContent || "";
+    let isChecking = false;
 
     const handleRecheck = async (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
+      if (isClosed || isChecking) return;
+      isChecking = true;
+
       if (actionBtn.childNodes[0]) {
         actionBtn.childNodes[0].textContent = i18n.getMessage("checkingAdblock");
       }
@@ -247,6 +259,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
 
       try {
         const isBlocked = await detectAdblock(fetcher);
+        if (isClosed) return;
 
         if (isBlocked) {
           actionBtn.classList.add("adblock");
@@ -263,6 +276,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
           restoreActionButtonHref(actionBtn, originalHref);
         }
       } catch {
+        if (isClosed) return;
         // On error, restore original state
         actionBtn.classList.remove("adblock");
         actionBtn.style.animation = "";
@@ -271,7 +285,10 @@ export function createNotification(options: NotificationOptions): HTMLElement {
         }
         restoreActionButtonHref(actionBtn, originalHref);
       } finally {
-        recheckIcon.classList.remove("spinning");
+        isChecking = false;
+        if (!isClosed) {
+          recheckIcon.classList.remove("spinning");
+        }
       }
     };
 
@@ -284,6 +301,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
 
     // Initial adblock check
     detectAdblock(fetcher).then((isBlocked) => {
+      if (isClosed) return;
       if (isBlocked) {
         actionBtn.classList.add("adblock");
         if (actionBtn.childNodes[0]) {
@@ -380,52 +398,60 @@ function createCashbackDisplay(
   cashback.className = "cashback";
   cashback.textContent = cashbackText;
 
-  // Add tooltip for detailed cashback rates
-  if (match.cashbackDetails && match.cashbackDetails.length > 1) {
+  // Build tooltip lazily on first hover/click for detailed cashback rates
+  const details = match.cashbackDetails;
+  if (details && details.length > 1) {
     cashback.classList.add("has-details");
 
-    const tooltip = document.createElement("div");
-    tooltip.className = "cashback-tooltip";
+    let tooltip: HTMLDivElement | null = null;
+    const ensureTooltip = (): HTMLDivElement => {
+      if (tooltip) return tooltip;
 
-    for (const detail of match.cashbackDetails) {
-      const item = document.createElement("div");
-      item.className = "cashback-tooltip-item";
+      tooltip = document.createElement("div");
+      tooltip.className = "cashback-tooltip";
 
-      const value = document.createElement("span");
-      value.className = "cashback-tooltip-value";
-      value.textContent = detail.type === "PERCENTAGE" ? `${detail.value}%` : `${detail.value} kr`;
+      for (const detail of details) {
+        const item = document.createElement("div");
+        item.className = "cashback-tooltip-item";
 
-      const desc = document.createElement("span");
-      desc.className = "cashback-tooltip-desc";
-      desc.textContent = detail.description || "";
+        const value = document.createElement("span");
+        value.className = "cashback-tooltip-value";
+        value.textContent = detail.type === "PERCENTAGE" ? `${detail.value}%` : `${detail.value} kr`;
 
-      item.appendChild(value);
-      item.appendChild(desc);
-      tooltip.appendChild(item);
-    }
+        const desc = document.createElement("span");
+        desc.className = "cashback-tooltip-desc";
+        desc.textContent = detail.description || "";
 
-    cashback.appendChild(tooltip);
+        item.appendChild(value);
+        item.appendChild(desc);
+        tooltip.appendChild(item);
+      }
 
-    // Position tooltip on hover
+      cashback.appendChild(tooltip);
+      return tooltip;
+    };
+
+    // Position tooltip on hover/click
     const positionTooltip = () => {
+      const tooltipEl = ensureTooltip();
       const containerRect = container.getBoundingClientRect();
       const isRightSide =
         container.classList.contains("bottom-right") || container.classList.contains("top-right");
 
       const bottom = window.innerHeight - containerRect.bottom;
-      tooltip.style.bottom = `${bottom}px`;
-      tooltip.style.top = "auto";
+      tooltipEl.style.bottom = `${bottom}px`;
+      tooltipEl.style.top = "auto";
 
       if (isRightSide) {
-        tooltip.style.right = `${window.innerWidth - containerRect.left + 12}px`;
-        tooltip.style.left = "auto";
+        tooltipEl.style.right = `${window.innerWidth - containerRect.left + 12}px`;
+        tooltipEl.style.left = "auto";
       } else {
-        tooltip.style.left = `${containerRect.right + 12}px`;
-        tooltip.style.right = "auto";
+        tooltipEl.style.left = `${containerRect.right + 12}px`;
+        tooltipEl.style.right = "auto";
       }
 
       const maxHeight = containerRect.bottom - 20;
-      tooltip.style.maxHeight = `${Math.min(maxHeight, window.innerHeight * 0.7)}px`;
+      tooltipEl.style.maxHeight = `${Math.min(maxHeight, window.innerHeight * 0.7)}px`;
     };
 
     cashback.addEventListener("mouseenter", positionTooltip);
@@ -643,10 +669,10 @@ function createActionButton(
   actionBtn.appendChild(recheckIcon);
 
   const replayAdblockFeedback = () => {
+    // Restart finite shake without re-triggering any continuous pulse animation
+    actionBtn.style.animation = "none";
+    void actionBtn.offsetWidth;
     actionBtn.style.animation = "shake 0.3s ease-in-out";
-    actionBtn.addEventListener("animationend", () => {
-      actionBtn.style.animation = "pulse 0.7s infinite alternate ease-in-out";
-    }, { once: true });
   };
 
   // Click handler

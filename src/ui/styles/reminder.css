@@ -68,7 +68,9 @@
 .container.minimized .body {
     max-height: 0;
     opacity: 0;
+    visibility: hidden;
     padding: 0 16px;
+    transition: max-height 0.3s ease, opacity 0.2s ease, padding 0.3s ease, visibility 0s linear 0.3s;
 }
 
 /* Reminder badge for minimized state */

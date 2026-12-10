@@ -178,15 +178,26 @@
 /* Adblock warning state */
 .action-btn.adblock {
     background: #c50000;
-    animation: pulse 0.7s infinite alternate ease-in-out;
     cursor: default;
     position: relative;
     padding-right: 36px;
     border: 2px solid #900;
 }
 
+/* Start the finite attention pulse only once the notification is visible (not minimized) */
+.container:not(.minimized) .action-btn.adblock {
+    animation: pulse 0.6s ease-in-out 4 alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .container:not(.minimized) .action-btn.adblock {
+        animation: none;
+    }
+}
+
 .action-btn.adblock::before {
     content: "⚠ ";
+    font-weight: 400;
 }
 
 @keyframes pulse {
@@ -208,6 +219,7 @@
     top: 50%;
     transform: translateY(-50%);
     font-size: 18px;
+    font-weight: 400;
     cursor: pointer;
     pointer-events: auto;
     opacity: 0.8;
@@ -243,6 +255,7 @@
     top: 50%;
     transform: translateY(-50%);
     font-size: 14px;
+    font-weight: 400;
     cursor: pointer;
     opacity: 0.7;
     transition: opacity 0.2s;
@@ -430,7 +443,7 @@
     color: var(--text);
     font-size: 13px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
     text-align: center;
 }
 
@@ -575,7 +588,9 @@
 .container.minimized .body {
     max-height: 0;
     opacity: 0;
+    visibility: hidden;
     padding: 0 16px;
+    transition: max-height 0.3s ease, opacity 0.2s ease, padding 0.3s ease, visibility 0s linear 0.3s;
 }
 
 .container.minimized .info-link {

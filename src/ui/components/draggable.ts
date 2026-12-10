@@ -21,16 +21,57 @@ export function makeCornerDraggable(
 ): CleanupFunction {
   let isDragging = false;
   let hasMoved = false;
-  let startX: number;
-  let startY: number;
-  let startLeft: number;
-  let startTop: number;
+  let wasMidSnap = false;
+  let docListenersAttached = false;
+  let snapTimer: ReturnType<typeof setTimeout> | null = null;
+  let startX = 0;
+  let startY = 0;
+  let startLeft = 0;
+  let startTop = 0;
 
   function getContainerRect(): DOMRect {
     return container.getBoundingClientRect();
   }
 
+  function clearSnapTimer(): void {
+    if (snapTimer !== null) {
+      clearTimeout(snapTimer);
+      snapTimer = null;
+    }
+  }
+
+  function attachDocumentListeners(isTouch: boolean): void {
+    if (docListenersAttached) return;
+    docListenersAttached = true;
+    if (isTouch) {
+      document.addEventListener("touchmove", onDragMove, { passive: false });
+      document.addEventListener("touchend", onDragEnd, true);
+      document.addEventListener("touchcancel", onDragEnd, true);
+    } else {
+      document.addEventListener("mousemove", onDragMove);
+      document.addEventListener("mouseup", onDragEnd, true);
+    }
+  }
+
+  function detachDocumentListeners(): void {
+    if (!docListenersAttached) return;
+    docListenersAttached = false;
+    document.removeEventListener("mousemove", onDragMove);
+    document.removeEventListener("mouseup", onDragEnd, true);
+    document.removeEventListener("touchmove", onDragMove);
+    document.removeEventListener("touchend", onDragEnd, true);
+    document.removeEventListener("touchcancel", onDragEnd, true);
+  }
+
   function onDragStart(e: MouseEvent | TouchEvent): void {
+    // Clear any stale drag-click suppression from a previous drag whose mouseup landed outside container
+    hasMoved = false;
+
+    const isTouch = e.type === "touchstart";
+    if (!isTouch && (e as MouseEvent).button !== 0) {
+      return;
+    }
+
     // Don't drag if clicking on buttons
     const target = e.target as HTMLElement;
     if (target.closest("button, a, .settings-btn, .minimize-btn, .close-btn")) {
@@ -44,23 +85,42 @@ export function makeCornerDraggable(
       return;
     }
 
-    isDragging = true;
-    hasMoved = false;
+    if (isTouch) {
+      const touch = (e as TouchEvent).touches[0];
+      if (!touch) {
+        return;
+      }
+      startX = touch.clientX;
+      startY = touch.clientY;
+    } else {
+      startX = (e as MouseEvent).clientX;
+      startY = (e as MouseEvent).clientY;
+    }
+
+    // End any entrance animation (e.g. reminder slideIn) before measuring so it cannot
+    // override inline drag transform or skew the anchor rect.
+    container.classList.remove("animate-in");
 
     const rect = getContainerRect();
     startLeft = rect.left;
     startTop = rect.top;
 
-    if (e.type === "touchstart") {
-      const touch = (e as TouchEvent).touches[0];
-      if (touch) {
-        startX = touch.clientX;
-        startY = touch.clientY;
-      }
+    // If grabbed mid-snap, cancel the pending settle timer and freeze at the current visual rect
+    if (snapTimer !== null) {
+      clearSnapTimer();
+      wasMidSnap = true;
+      container.classList.remove("snapping");
+      container.style.left = startLeft + "px";
+      container.style.top = startTop + "px";
+      container.style.right = "auto";
+      container.style.bottom = "auto";
+      container.style.transform = "";
     } else {
-      startX = (e as MouseEvent).clientX;
-      startY = (e as MouseEvent).clientY;
+      wasMidSnap = false;
     }
+
+    isDragging = true;
+    attachDocumentListeners(isTouch);
   }
 
   function onDragMove(e: MouseEvent | TouchEvent): void {
@@ -92,7 +152,7 @@ export function makeCornerDraggable(
       }
       hasMoved = true;
       container.classList.add("dragging");
-      // Remove position classes and use inline styles during drag
+      // Remove position classes and anchor once with inline left/top; move via GPU transform
       container.classList.remove("bottom-right", "bottom-left", "top-right", "top-left");
       container.style.left = startLeft + "px";
       container.style.top = startTop + "px";
@@ -101,22 +161,26 @@ export function makeCornerDraggable(
     }
 
     e.preventDefault();
-    container.style.left = startLeft + deltaX + "px";
-    container.style.top = startTop + deltaY + "px";
+    container.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
   }
 
   function onDragEnd(): void {
     if (!isDragging) return;
     isDragging = false;
+    detachDocumentListeners();
 
-    // If we didn't actually move, let click events handle it
-    if (!hasMoved) {
+    const shouldSnap = hasMoved || wasMidSnap;
+    const didMove = hasMoved;
+    wasMidSnap = false;
+
+    // If we didn't actually move (and weren't mid-snap), let click events handle it
+    if (!shouldSnap) {
       return;
     }
 
     container.classList.remove("dragging");
 
-    // Calculate center of container
+    // Calculate center of container (getBoundingClientRect includes current translate3d)
     const rect = getContainerRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
@@ -133,28 +197,35 @@ export function makeCornerDraggable(
     else if (!isBottom && isRight) position = "top-right";
     else position = "top-left";
 
-    // Calculate target position in pixels
+    // Calculate target corner offset relative to the anchored (startLeft, startTop)
     const margin = 20;
     const targetLeft = isRight ? viewportWidth - rect.width - margin : margin;
     const targetTop = isBottom ? viewportHeight - rect.height - margin : margin;
+    const snapDeltaX = targetLeft - startLeft;
+    const snapDeltaY = targetTop - startTop;
 
-    // Animate to target position
+    // GPU-composited snap animation via transform
     container.classList.add("snapping");
-    container.style.left = targetLeft + "px";
-    container.style.top = targetTop + "px";
+    container.style.transform = `translate3d(${snapDeltaX}px, ${snapDeltaY}px, 0)`;
 
-    // After animation, switch to class-based positioning
-    setTimeout(() => {
+    // After animation, clear transform & inline offsets and restore class-based corner positioning
+    // (Never leave a persistent transform on .container at rest: fixed tooltips depend on it)
+    clearSnapTimer();
+    snapTimer = setTimeout(() => {
+      snapTimer = null;
       container.classList.remove("snapping");
       container.style.left = "";
       container.style.top = "";
       container.style.right = "";
       container.style.bottom = "";
+      container.style.transform = "";
       container.classList.add(position);
     }, SNAPPING_DURATION_MS);
 
     // Save position
-    onPositionChange(position);
+    if (didMove) {
+      void onPositionChange(position);
+    }
   }
 
   // Prevent click events after drag
@@ -165,25 +236,19 @@ export function makeCornerDraggable(
     }
   }
 
-  // Mouse events - listen on container to support minimized state
+  // Listen only on container while idle (0 document listeners until drag starts)
   container.addEventListener("mousedown", onDragStart);
-  document.addEventListener("mousemove", onDragMove);
-  document.addEventListener("mouseup", onDragEnd);
   container.addEventListener("click", onClickCapture, true);
-
-  // Touch events
   container.addEventListener("touchstart", onDragStart, { passive: true });
-  document.addEventListener("touchmove", onDragMove, { passive: false });
-  document.addEventListener("touchend", onDragEnd);
 
   // Return cleanup function
   return function cleanup(): void {
+    isDragging = false;
+    wasMidSnap = false;
+    clearSnapTimer();
+    detachDocumentListeners();
     container.removeEventListener("mousedown", onDragStart);
-    document.removeEventListener("mousemove", onDragMove);
-    document.removeEventListener("mouseup", onDragEnd);
     container.removeEventListener("click", onClickCapture, true);
     container.removeEventListener("touchstart", onDragStart);
-    document.removeEventListener("touchmove", onDragMove);
-    document.removeEventListener("touchend", onDragEnd);
   };
 }

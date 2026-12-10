@@ -35,9 +35,19 @@ export interface ParsedCashbackRate {
   isVariable: boolean;
 }
 
+const WHITESPACE_RE = /\s/g;
+const RANGE_NUMBER_RE = /\d+\s*[-\u2013]\s*\d+/;
+const VARIABLE_PREFIX_RE = /^(opptil|opp til|up to)\s*/i;
+const RANGE_PERCENT_RE = /(\d+[,.]?\d*)\s*[-\u2013]\s*(\d+[,.]?\d*)\s*%/;
+const PERCENT_RE = /(\d+[,.]?\d*)\s*%/;
+const POINTS_PER_SPEND_RE = /^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}[^/]*\/\s*([\d\s]+(?:[,.]\d+)?)\s*kr/iu;
+const FIXED_POINTS_RE = /^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}/iu;
+const FIXED_KR_RE = /(\d+[,.]?\d*)\s*kr/i;
+const TRAILING_SLASHES_RE = /\/+$/;
+
 /** Parse a Norwegian-formatted number ("1,4", "1 020"; nb-NO groups thousands with spaces) */
 function parseNorwegianNumber(text: string): number {
-  return parseFloat(text.replace(/\s/g, "").replace(",", "."));
+  return parseFloat(text.replace(WHITESPACE_RE, "").replace(",", "."));
 }
 
 /**
@@ -58,17 +68,17 @@ export function parseCashbackRate(
     normalized.startsWith("opptil") ||
     normalized.startsWith("opp til") ||
     normalized.startsWith("up to") ||
-    /\d+\s*[-\u2013]\s*\d+/.test(normalized); // Match numeric ranges like "3-5" or "3 - 5"
-  const cleanDesc = description.replace(/^(opptil|opp til|up to)\s*/i, "").trim();
+    RANGE_NUMBER_RE.test(normalized); // Match numeric ranges like "3-5" or "3 - 5"
+  const cleanDesc = description.replace(VARIABLE_PREFIX_RE, "").trim();
 
   // Check for percentage (e.g., "5,4%")
   // For ranges like "3-5%", use the maximum value for ranking
-  const rangePercentMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*[-\u2013]\s*(\d+[,.]?\d*)\s*%/);
+  const rangePercentMatch = cleanDesc.match(RANGE_PERCENT_RE);
   if (rangePercentMatch?.[2]) {
     const value = parseFloat(rangePercentMatch[2].replace(",", "."));
     return { value, type: "percent", isVariable };
   }
-  const percentMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*%/);
+  const percentMatch = cleanDesc.match(PERCENT_RE);
   if (percentMatch?.[1]) {
     const value = parseFloat(percentMatch[1].replace(",", "."));
     return { value, type: "percent", isVariable };
@@ -76,7 +86,7 @@ export function parseCashbackRate(
 
   if (pointValueNok) {
     // Points per spend (e.g., "25 poeng / 100 kr"): the kroner figure is the spend, not the reward
-    const rateMatch = cleanDesc.match(/^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}[^/]*\/\s*([\d\s]+(?:[,.]\d+)?)\s*kr/iu);
+    const rateMatch = cleanDesc.match(POINTS_PER_SPEND_RE);
     if (rateMatch?.[1] && rateMatch[2]) {
       const points = parseNorwegianNumber(rateMatch[1]);
       const spend = parseNorwegianNumber(rateMatch[2]);
@@ -84,14 +94,14 @@ export function parseCashbackRate(
     }
 
     // Fixed points (e.g., "480 Spenn", "1 000 poeng som ny kunde")
-    const pointsMatch = cleanDesc.match(/^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}/iu);
+    const pointsMatch = cleanDesc.match(FIXED_POINTS_RE);
     if (pointsMatch?.[1]) {
       return { value: parseNorwegianNumber(pointsMatch[1]) * pointValueNok, type: "fixed", isVariable };
     }
   }
 
   // Check for fixed amount (e.g., "35kr", "290 kr")
-  const fixedMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*kr/i);
+  const fixedMatch = cleanDesc.match(FIXED_KR_RE);
   if (fixedMatch?.[1]) {
     const value = parseFloat(fixedMatch[1].replace(",", "."));
     return { value, type: "fixed", isVariable };
@@ -145,13 +155,13 @@ function tryHost(merchants: Record<string, Merchant>, host: string): Merchant | 
   }
 
   // Try without www.
-  const noWww = host.replace(/^www\./, "");
-  if (noWww !== host && merchants[noWww]) {
-    return merchants[noWww];
-  }
-
-  // Try with www. prefix
-  if (!host.startsWith("www.")) {
+  if (host.startsWith("www.")) {
+    const noWww = host.slice(4);
+    if (merchants[noWww]) {
+      return merchants[noWww];
+    }
+  } else {
+    // Try with www. prefix
     const withWww = "www." + host;
     if (merchants[withWww]) {
       return merchants[withWww];
@@ -163,35 +173,19 @@ function tryHost(merchants: Record<string, Merchant>, host: string): Merchant | 
 
 function normalizePathPrefix(pathname: string, caseSensitive = false): string {
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  const withoutTrailingSlash = normalized.replace(/\/+$/, "") || "/";
+  const withoutTrailingSlash = normalized.replace(TRAILING_SLASHES_RE, "") || "/";
   return caseSensitive ? withoutTrailingSlash : withoutTrailingSlash.toLowerCase();
 }
 
-function offerMatchesPath(offer: MerchantOffer, currentPathname: string): boolean {
-  if (!offer.matchPathPrefix) {
-    return true;
-  }
-
-  const caseSensitive = Boolean(offer.matchPathCaseSensitive);
-  const currentPath = normalizePathPrefix(currentPathname, caseSensitive);
-  const offerPath = normalizePathPrefix(offer.matchPathPrefix, caseSensitive);
-
+function offerMatchesNormalizedPath(
+  offerPath: string,
+  currentPath: string
+): boolean {
   if (offerPath === "/") {
     return currentPath === "/";
   }
 
   return currentPath === offerPath || currentPath.startsWith(`${offerPath}/`);
-}
-
-function getOfferPathSpecificity(offer: MerchantOffer): number {
-  if (!offer.matchPathPrefix) {
-    return -1;
-  }
-
-  return normalizePathPrefix(
-    offer.matchPathPrefix,
-    Boolean(offer.matchPathCaseSensitive)
-  ).length;
 }
 
 /**
@@ -204,7 +198,7 @@ export function findBestOffer(
   services: ServiceRegistry = SERVICES_FALLBACK,
   currentPathname = "/"
 ): MatchResult | null {
-  if (!feed?.merchants) {
+  if (!feed?.merchants || enabledServices.length === 0) {
     return null;
   }
 
@@ -222,10 +216,9 @@ export function findBestOffer(
     }
   }
 
-  // Also try alias without/with www
-  if (!merchant) {
-    const noWwwHost = currentHost.replace(/^www\./, "");
-    const aliasedNoWww = DOMAIN_ALIASES[noWwwHost];
+  // Also try alias without www.
+  if (!merchant && currentHost.startsWith("www.")) {
+    const aliasedNoWww = DOMAIN_ALIASES[currentHost.slice(4)];
     if (aliasedNoWww) {
       merchant = tryHost(merchants, aliasedNoWww);
     }
@@ -237,31 +230,81 @@ export function findBestOffer(
 
   // Handle unified feed format (with offers array)
   if (isUnified && merchant.offers) {
-    // Filter to enabled services only
-    const availableOffers = merchant.offers.filter(
-      (offer) =>
-        enabledServices.includes(offer.serviceId) &&
-        offerMatchesPath(offer, currentPathname)
-    );
-
-    if (availableOffers.length === 0) {
+    const offers = merchant.offers;
+    if (offers.length === 0) {
       return null;
     }
 
-    // Sort by rate (best first)
-    availableOffers.sort((a, b) => {
-      const specificityA = getOfferPathSpecificity(a);
-      const specificityB = getOfferPathSpecificity(b);
-      if (specificityA !== specificityB) {
-        return specificityB - specificityA;
+    const enabledSet = offers.length > 1 ? new Set(enabledServices) : null;
+    let normalizedCurrentLower: string | null = null;
+    let normalizedCurrentSensitive: string | null = null;
+
+    // Single-pass O(k) best-offer selection:
+    // specificity desc -> compareCashbackRates desc -> original array order on tie.
+    // Skips parseCashbackRate completely when only one eligible offer matches or specificity decides.
+    let bestOffer: MerchantOffer | null = null;
+    let bestSpecificity = -1;
+    let bestRate: ParsedCashbackRate | null = null;
+
+    for (let i = 0; i < offers.length; i++) {
+      const offer = offers[i]!;
+      const isEnabled = enabledSet
+        ? enabledSet.has(offer.serviceId)
+        : enabledServices.includes(offer.serviceId);
+      if (!isEnabled) {
+        continue;
       }
 
-      const rateA = parseCashbackRate(a.cashbackDescription, services[a.serviceId]?.pointValueNok);
-      const rateB = parseCashbackRate(b.cashbackDescription, services[b.serviceId]?.pointValueNok);
-      return compareCashbackRates(rateA, rateB);
-    });
+      let specificity = -1;
+      if (offer.matchPathPrefix) {
+        const caseSensitive = Boolean(offer.matchPathCaseSensitive);
+        let currentPath: string;
+        if (caseSensitive) {
+          normalizedCurrentSensitive ??= normalizePathPrefix(currentPathname, true);
+          currentPath = normalizedCurrentSensitive;
+        } else {
+          normalizedCurrentLower ??= normalizePathPrefix(currentPathname, false);
+          currentPath = normalizedCurrentLower;
+        }
+        const offerPath = normalizePathPrefix(offer.matchPathPrefix, caseSensitive);
+        if (!offerMatchesNormalizedPath(offerPath, currentPath)) {
+          continue;
+        }
+        specificity = offerPath.length;
+      }
 
-    const bestOffer = availableOffers[0];
+      if (!bestOffer) {
+        bestOffer = offer;
+        bestSpecificity = specificity;
+        continue;
+      }
+
+      if (specificity !== bestSpecificity) {
+        if (specificity > bestSpecificity) {
+          bestOffer = offer;
+          bestSpecificity = specificity;
+          bestRate = null;
+        }
+        continue;
+      }
+
+      if (!bestRate) {
+        bestRate = parseCashbackRate(
+          bestOffer.cashbackDescription,
+          services[bestOffer.serviceId]?.pointValueNok
+        );
+      }
+      const candidateRate = parseCashbackRate(
+        offer.cashbackDescription,
+        services[offer.serviceId]?.pointValueNok
+      );
+
+      if (compareCashbackRates(candidateRate, bestRate) < 0) {
+        bestOffer = offer;
+        bestRate = candidateRate;
+      }
+    }
+
     if (!bestOffer) {
       return null;
     }

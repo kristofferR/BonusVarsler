@@ -1151,37 +1151,46 @@ async function isKnownMerchantHost(storage, currentHost, domainAliases) {
 }
 
 // src/core/merchant-matching.ts
+var WHITESPACE_RE = /\s/g;
+var RANGE_NUMBER_RE = /\d+\s*[-\u2013]\s*\d+/;
+var VARIABLE_PREFIX_RE = /^(opptil|opp til|up to)\s*/i;
+var RANGE_PERCENT_RE = /(\d+[,.]?\d*)\s*[-\u2013]\s*(\d+[,.]?\d*)\s*%/;
+var PERCENT_RE = /(\d+[,.]?\d*)\s*%/;
+var POINTS_PER_SPEND_RE = /^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}[^/]*\/\s*([\d\s]+(?:[,.]\d+)?)\s*kr/iu;
+var FIXED_POINTS_RE = /^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}/iu;
+var FIXED_KR_RE = /(\d+[,.]?\d*)\s*kr/i;
+var TRAILING_SLASHES_RE = /\/+$/;
 function parseNorwegianNumber(text) {
-  return parseFloat(text.replace(/\s/g, "").replace(",", "."));
+  return parseFloat(text.replace(WHITESPACE_RE, "").replace(",", "."));
 }
 function parseCashbackRate(description, pointValueNok) {
   if (!description) return { value: 0, type: "percent", isVariable: false };
   const normalized = description.toLowerCase().trim();
-  const isVariable = normalized.startsWith("opptil") || normalized.startsWith("opp til") || normalized.startsWith("up to") || /\d+\s*[-\u2013]\s*\d+/.test(normalized);
-  const cleanDesc = description.replace(/^(opptil|opp til|up to)\s*/i, "").trim();
-  const rangePercentMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*[-\u2013]\s*(\d+[,.]?\d*)\s*%/);
+  const isVariable = normalized.startsWith("opptil") || normalized.startsWith("opp til") || normalized.startsWith("up to") || RANGE_NUMBER_RE.test(normalized);
+  const cleanDesc = description.replace(VARIABLE_PREFIX_RE, "").trim();
+  const rangePercentMatch = cleanDesc.match(RANGE_PERCENT_RE);
   if (rangePercentMatch?.[2]) {
     const value = parseFloat(rangePercentMatch[2].replace(",", "."));
     return { value, type: "percent", isVariable };
   }
-  const percentMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*%/);
+  const percentMatch = cleanDesc.match(PERCENT_RE);
   if (percentMatch?.[1]) {
     const value = parseFloat(percentMatch[1].replace(",", "."));
     return { value, type: "percent", isVariable };
   }
   if (pointValueNok) {
-    const rateMatch = cleanDesc.match(/^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}[^/]*\/\s*([\d\s]+(?:[,.]\d+)?)\s*kr/iu);
+    const rateMatch = cleanDesc.match(POINTS_PER_SPEND_RE);
     if (rateMatch?.[1] && rateMatch[2]) {
       const points = parseNorwegianNumber(rateMatch[1]);
       const spend = parseNorwegianNumber(rateMatch[2]);
       return { value: points * pointValueNok / spend * 100, type: "percent", isVariable };
     }
-    const pointsMatch = cleanDesc.match(/^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}/iu);
+    const pointsMatch = cleanDesc.match(FIXED_POINTS_RE);
     if (pointsMatch?.[1]) {
       return { value: parseNorwegianNumber(pointsMatch[1]) * pointValueNok, type: "fixed", isVariable };
     }
   }
-  const fixedMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*kr/i);
+  const fixedMatch = cleanDesc.match(FIXED_KR_RE);
   if (fixedMatch?.[1]) {
     const value = parseFloat(fixedMatch[1].replace(",", "."));
     return { value, type: "fixed", isVariable };
@@ -1207,11 +1216,12 @@ function tryHost(merchants, host) {
   if (merchants[host]) {
     return merchants[host];
   }
-  const noWww = host.replace(/^www\./, "");
-  if (noWww !== host && merchants[noWww]) {
-    return merchants[noWww];
-  }
-  if (!host.startsWith("www.")) {
+  if (host.startsWith("www.")) {
+    const noWww = host.slice(4);
+    if (merchants[noWww]) {
+      return merchants[noWww];
+    }
+  } else {
     const withWww = "www." + host;
     if (merchants[withWww]) {
       return merchants[withWww];
@@ -1221,32 +1231,17 @@ function tryHost(merchants, host) {
 }
 function normalizePathPrefix(pathname, caseSensitive = false) {
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  const withoutTrailingSlash = normalized.replace(/\/+$/, "") || "/";
+  const withoutTrailingSlash = normalized.replace(TRAILING_SLASHES_RE, "") || "/";
   return caseSensitive ? withoutTrailingSlash : withoutTrailingSlash.toLowerCase();
 }
-function offerMatchesPath(offer, currentPathname) {
-  if (!offer.matchPathPrefix) {
-    return true;
-  }
-  const caseSensitive = Boolean(offer.matchPathCaseSensitive);
-  const currentPath = normalizePathPrefix(currentPathname, caseSensitive);
-  const offerPath = normalizePathPrefix(offer.matchPathPrefix, caseSensitive);
+function offerMatchesNormalizedPath(offerPath, currentPath) {
   if (offerPath === "/") {
     return currentPath === "/";
   }
   return currentPath === offerPath || currentPath.startsWith(`${offerPath}/`);
 }
-function getOfferPathSpecificity(offer) {
-  if (!offer.matchPathPrefix) {
-    return -1;
-  }
-  return normalizePathPrefix(
-    offer.matchPathPrefix,
-    Boolean(offer.matchPathCaseSensitive)
-  ).length;
-}
 function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_FALLBACK, currentPathname = "/") {
-  if (!feed?.merchants) {
+  if (!feed?.merchants || enabledServices.length === 0) {
     return null;
   }
   const { merchants } = feed;
@@ -1258,9 +1253,8 @@ function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_F
       merchant = tryHost(merchants, aliasedHost);
     }
   }
-  if (!merchant) {
-    const noWwwHost = currentHost.replace(/^www\./, "");
-    const aliasedNoWww = DOMAIN_ALIASES[noWwwHost];
+  if (!merchant && currentHost.startsWith("www.")) {
+    const aliasedNoWww = DOMAIN_ALIASES[currentHost.slice(4)];
     if (aliasedNoWww) {
       merchant = tryHost(merchants, aliasedNoWww);
     }
@@ -1269,23 +1263,67 @@ function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_F
     return null;
   }
   if (isUnified && merchant.offers) {
-    const availableOffers = merchant.offers.filter(
-      (offer) => enabledServices.includes(offer.serviceId) && offerMatchesPath(offer, currentPathname)
-    );
-    if (availableOffers.length === 0) {
+    const offers = merchant.offers;
+    if (offers.length === 0) {
       return null;
     }
-    availableOffers.sort((a, b) => {
-      const specificityA = getOfferPathSpecificity(a);
-      const specificityB = getOfferPathSpecificity(b);
-      if (specificityA !== specificityB) {
-        return specificityB - specificityA;
+    const enabledSet = offers.length > 1 ? new Set(enabledServices) : null;
+    let normalizedCurrentLower = null;
+    let normalizedCurrentSensitive = null;
+    let bestOffer = null;
+    let bestSpecificity = -1;
+    let bestRate = null;
+    for (let i = 0; i < offers.length; i++) {
+      const offer = offers[i];
+      const isEnabled = enabledSet ? enabledSet.has(offer.serviceId) : enabledServices.includes(offer.serviceId);
+      if (!isEnabled) {
+        continue;
       }
-      const rateA = parseCashbackRate(a.cashbackDescription, services[a.serviceId]?.pointValueNok);
-      const rateB = parseCashbackRate(b.cashbackDescription, services[b.serviceId]?.pointValueNok);
-      return compareCashbackRates(rateA, rateB);
-    });
-    const bestOffer = availableOffers[0];
+      let specificity = -1;
+      if (offer.matchPathPrefix) {
+        const caseSensitive = Boolean(offer.matchPathCaseSensitive);
+        let currentPath;
+        if (caseSensitive) {
+          normalizedCurrentSensitive ??= normalizePathPrefix(currentPathname, true);
+          currentPath = normalizedCurrentSensitive;
+        } else {
+          normalizedCurrentLower ??= normalizePathPrefix(currentPathname, false);
+          currentPath = normalizedCurrentLower;
+        }
+        const offerPath = normalizePathPrefix(offer.matchPathPrefix, caseSensitive);
+        if (!offerMatchesNormalizedPath(offerPath, currentPath)) {
+          continue;
+        }
+        specificity = offerPath.length;
+      }
+      if (!bestOffer) {
+        bestOffer = offer;
+        bestSpecificity = specificity;
+        continue;
+      }
+      if (specificity !== bestSpecificity) {
+        if (specificity > bestSpecificity) {
+          bestOffer = offer;
+          bestSpecificity = specificity;
+          bestRate = null;
+        }
+        continue;
+      }
+      if (!bestRate) {
+        bestRate = parseCashbackRate(
+          bestOffer.cashbackDescription,
+          services[bestOffer.serviceId]?.pointValueNok
+        );
+      }
+      const candidateRate = parseCashbackRate(
+        offer.cashbackDescription,
+        services[offer.serviceId]?.pointValueNok
+      );
+      if (compareCashbackRates(candidateRate, bestRate) < 0) {
+        bestOffer = offer;
+        bestRate = candidateRate;
+      }
+    }
     if (!bestOffer) {
       return null;
     }
@@ -1422,13 +1460,13 @@ async function initialize(adapters, currentHost, currentPathname = "/", prefetch
 }
 
 // src/ui/styles/base.css
-var base_default = `:host{all:initial;font-family:'Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.6;--bg:#fff;--bg-transparent:rgba(255,255,255,0.97);--bg-header:#f3f3f3;--border:#ececec;--text:#333;--text-muted:#666;--accent:#4D4DFF;--accent-hover:#3232ff;--shadow:rgba(0,0,0,0.3);--info-bg:#ccc;--btn-bg:#e8e8e8;--btn-bg-active:#4D4DFF;color:var(--text)}:host(.tbvl-dark){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}@media (prefers-color-scheme:dark){:host(.tbvl-system){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}}:host *,:host *::before,:host *::after{all:revert;box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif !important;font-size:inherit;line-height:inherit;letter-spacing:normal;word-spacing:normal;text-transform:none;text-indent:0;text-shadow:none;text-decoration:none;text-align:left;white-space:normal;font-style:normal;font-weight:normal;font-variant:normal;color:inherit;background:transparent;border:none;margin:0;padding:0;outline:none;vertical-align:baseline;float:none;clear:none;direction:ltr;visibility:visible;opacity:1;filter:none;transform:none;pointer-events:auto}:host button:focus-visible,:host a:focus-visible,:host [tabindex]:focus-visible,:host [role="button"]:focus-visible,:host [role="switch"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.container{position:fixed;z-index:2147483647;width:360px;max-width:calc(100vw - 40px);background:var(--bg);border-radius:8px;box-shadow:0 8px 24px var(--shadow);overflow:hidden;transition:top 0.3s ease,bottom 0.3s ease,left 0.3s ease,right 0.3s ease}.container.animate-in{animation:slideIn 0.4s ease-out}.container.dragging{transition:none;opacity:0.9}.container.snapping{transition:left 0.35s cubic-bezier(0.25,0.46,0.45,0.94),top 0.35s cubic-bezier(0.25,0.46,0.45,0.94)}.container.bottom-right{bottom:20px;right:20px}.container.bottom-left{bottom:20px;left:20px}.container.top-right{top:20px;right:20px}.container.top-left{top:20px;left:20px}@keyframes slideIn{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:translateY(0)}}.header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--bg-header);border-bottom:1px solid var(--border);user-select:none}.logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:700;color:var(--text);letter-spacing:-0.5px}.logo-icon{display:inline-block;width:32px;height:32px;flex-shrink:0;object-fit:contain}.header-right{display:flex;align-items:center}.close-btn{width:22px;height:22px;cursor:pointer;transition:transform 0.2s;position:relative;border:none;background:transparent;padding:0}.close-btn::before,.close-btn::after{content:'';position:absolute;top:50%;left:50%;width:16px;height:2px;background:var(--text-muted);border-radius:1px}.close-btn::before{transform:translate(-50%,-50%) rotate(45deg)}.close-btn::after{transform:translate(-50%,-50%) rotate(-45deg)}.close-btn:hover{transform:scale(1.15)}.close-btn:hover::before,.close-btn:hover::after{background:var(--text)}.body{padding:16px;max-height:540px;opacity:1;overflow-y:auto;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease}`;
+var base_default = `:host{all:initial;direction:ltr;text-align:left;font-family:'Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.6;--bg:#fff;--bg-transparent:rgba(255,255,255,0.97);--bg-header:#f3f3f3;--border:#ececec;--text:#333;--text-muted:#666;--accent:#4D4DFF;--accent-hover:#3232ff;--shadow:rgba(0,0,0,0.3);--info-bg:#ccc;--btn-bg:#e8e8e8;--btn-bg-active:#4D4DFF;color:var(--text)}:host(.tbvl-dark){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}@media (prefers-color-scheme:dark){:host(.tbvl-system){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}}*,*::before,*::after{box-sizing:border-box}button,input{font-family:inherit;font-size:inherit;line-height:inherit;color:inherit;margin:0}button{background:transparent;border:none;padding:0;text-align:left}a{color:inherit;text-decoration:none}p,ol,li{margin:0;padding:0}button,a,input,[tabindex],[role="button"],[role="switch"]{outline:none}:host button:focus-visible,:host a:focus-visible,:host [tabindex]:focus-visible,:host [role="button"]:focus-visible,:host [role="switch"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.container{position:fixed;z-index:2147483647;width:360px;max-width:calc(100vw - 40px);background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:16px;line-height:normal;font-weight:400;direction:ltr;text-align:left;border-radius:8px;box-shadow:0 8px 24px var(--shadow);overflow:hidden}.container.animate-in{animation:slideIn 0.4s ease-out}.container.dragging{transition:none;opacity:0.9}.container.snapping{transition:transform 0.35s cubic-bezier(0.25,0.46,0.45,0.94)}.container.bottom-right{bottom:20px;right:20px}.container.bottom-left{bottom:20px;left:20px}.container.top-right{top:20px;right:20px}.container.top-left{top:20px;left:20px}@keyframes slideIn{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:translateY(0)}}.header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--bg-header);border-bottom:1px solid var(--border);user-select:none}.logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:400;color:var(--text)}.logo-icon{display:inline-block;width:32px;height:32px;flex-shrink:0;object-fit:contain}.header-right{display:flex;align-items:center}.close-btn{width:22px;height:22px;cursor:pointer;transition:transform 0.2s;position:relative;border:none;background:transparent;padding:0}.close-btn::before,.close-btn::after{content:'';position:absolute;top:50%;left:50%;width:16px;height:2px;background:var(--text-muted);border-radius:1px}.close-btn::before{transform:translate(-50%,-50%) rotate(45deg)}.close-btn::after{transform:translate(-50%,-50%) rotate(-45deg)}.close-btn:hover{transform:scale(1.15)}.close-btn:hover::before,.close-btn:hover::after{background:var(--text)}.body{padding:16px;max-height:540px;opacity:1;visibility:visible;overflow-y:auto;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0s}`;
 
 // src/ui/styles/notification.css
-var notification_default = `.settings-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s,transform 0.2s;margin-right:12px}.settings-btn:hover{opacity:1;transform:rotate(30deg)}:host(.tbvl-dark) .settings-btn{filter:invert(1)}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-btn{filter:invert(1)}}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.cashback{display:block;font-size:20px;font-weight:700;color:var(--accent);margin-bottom:6px}.cashback.has-details{cursor:pointer;position:relative}.cashback-tooltip{display:none;position:fixed;width:320px;max-height:70vh;overflow-y:auto;padding:12px;background:var(--bg-transparent,rgba(30,30,30,0.97));border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.15);font-size:13px;font-weight:400;color:var(--text);z-index:10;white-space:normal;line-height:1.4}.cashback.has-details:hover .cashback-tooltip,.cashback.has-details.tooltip-visible .cashback-tooltip{display:block}.cashback-tooltip-item{display:flex;gap:8px;margin-bottom:8px}.cashback-tooltip-item:last-child{margin-bottom:0}.cashback-tooltip-value{font-weight:600;color:var(--accent);white-space:nowrap;min-width:45px}.cashback-tooltip-desc{flex:1}.subtitle{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--text)}.reminder{margin:0 0 6px;font-weight:500;color:var(--text)}.checklist{list-style:decimal;margin:8px 0 0 20px;padding:0;font-size:13px;color:var(--text)}.checklist li{display:list-item;margin:6px 0}.action-btn{display:block;margin:16px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s}.action-btn:hover{background:var(--accent-hover)}.action-btn[aria-disabled="true"]{background:var(--text-muted);cursor:not-allowed;opacity:0.72}.action-btn[aria-disabled="true"]:hover{background:var(--text-muted)}.action-btn.adblock{background:#c50000;animation:pulse 0.7s infinite alternate ease-in-out;cursor:default;position:relative;padding-right:36px;border:2px solid #900}.action-btn.adblock::before{content:"\u26A0 "}@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.03)}}@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.recheck-icon{display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:18px;cursor:pointer;pointer-events:auto;opacity:0.8;transition:opacity 0.2s,transform 0.2s}.recheck-icon:hover{opacity:1}.action-btn.adblock .recheck-icon{display:inline-block}.recheck-icon.spinning{animation:spin 0.8s linear infinite}@keyframes spin{from{transform:translateY(-50%) rotate(0deg)}to{transform:translateY(-50%) rotate(360deg)}}.action-btn.has-code{position:relative;padding-right:40px}.copy-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;cursor:pointer;opacity:0.7;transition:opacity 0.2s}.copy-icon:hover{opacity:1}.copy-icon.copied{opacity:1}.hide-site{display:block;margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;cursor:pointer;text-decoration:none;transition:color 0.2s}.hide-site:hover{color:var(--text);text-decoration:underline}.spenn-id{margin-top:14px}.spenn-id[hidden]{display:none}.spenn-id .setting-label{margin-bottom:0}.spenn-id-input{display:block;width:100%;margin-top:6px;padding:8px 10px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;letter-spacing:0.04em}.spenn-id-input:focus{outline:2px solid var(--accent);outline-offset:1px}.spenn-id-input[aria-invalid="true"]{border-color:#c50000}.spenn-id-hint{display:block;margin-top:4px;font-size:11px;color:var(--text-muted)}.spenn-id-hint.invalid{color:var(--text);font-weight:600}.info-link{position:absolute;bottom:8px;right:8px;width:16px;height:16px;font-size:9px;font-weight:bold;color:var(--text);background:var(--info-bg);border-radius:50%;display:flex;align-items:center;justify-content:center;text-decoration:none;opacity:0.2;cursor:pointer;transition:opacity 0.2s ease}.info-link:hover{opacity:0.45}.confirmation{text-align:center;padding:8px 0;color:var(--text)}.settings{display:none}.settings.active{display:block}.content.hidden{display:none}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px}:host(.tbvl-dark) .settings-title{color:#fff}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-title{color:#fff}}.setting-row{margin-bottom:16px}.setting-label{display:block;font-size:13px;color:var(--text-muted);margin-bottom:8px}.settings-grid{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:start;margin-bottom:16px}.settings-grid .setting-row{margin-bottom:0}.settings-grid .setting-row:nth-child(2){display:flex;flex-direction:column;align-items:flex-end}.settings-grid .setting-label{margin-bottom:6px}.theme-buttons{display:flex;gap:8px}.theme-btn{flex:1;padding:8px 12px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;cursor:pointer;transition:all 0.2s;text-align:center}.theme-btn:hover{border-color:var(--accent)}.theme-btn.active{background:var(--btn-bg-active);color:#fff;border-color:var(--btn-bg-active)}.position-buttons{flex-wrap:wrap;width:80px}.position-buttons .theme-btn{flex:0 0 calc(50% - 4px);padding:6px;font-size:16px}.settings-back{display:inline-block;margin-top:12px;font-size:13px;color:var(--accent);cursor:pointer;text-decoration:none}.settings-back:hover{text-decoration:underline}.hidden-sites-info{font-size:12px;color:var(--text-muted);margin-top:8px}.reset-hidden{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:none}.reset-hidden:hover{text-decoration:underline}.toggle-row{display:flex;align-items:center;justify-content:space-between}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:#fff}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;padding:0 16px}.container.minimized .info-link{opacity:0;pointer-events:none}.cashback-mini{font-weight:700;font-size:15px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;height:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease,height 0.3s ease}.container.minimized .cashback-mini{opacity:1;max-width:150px;height:auto}.container.minimized .settings-btn,.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}@media (max-width:700px){.checklist{display:none}.reminder{display:none}}`;
+var notification_default = `.settings-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s,transform 0.2s;margin-right:12px}.settings-btn:hover{opacity:1;transform:rotate(30deg)}:host(.tbvl-dark) .settings-btn{filter:invert(1)}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-btn{filter:invert(1)}}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.cashback{display:block;font-size:20px;font-weight:700;color:var(--accent);margin-bottom:6px}.cashback.has-details{cursor:pointer;position:relative}.cashback-tooltip{display:none;position:fixed;width:320px;max-height:70vh;overflow-y:auto;padding:12px;background:var(--bg-transparent,rgba(30,30,30,0.97));border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.15);font-size:13px;font-weight:400;color:var(--text);z-index:10;white-space:normal;line-height:1.4}.cashback.has-details:hover .cashback-tooltip,.cashback.has-details.tooltip-visible .cashback-tooltip{display:block}.cashback-tooltip-item{display:flex;gap:8px;margin-bottom:8px}.cashback-tooltip-item:last-child{margin-bottom:0}.cashback-tooltip-value{font-weight:600;color:var(--accent);white-space:nowrap;min-width:45px}.cashback-tooltip-desc{flex:1}.subtitle{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--text)}.reminder{margin:0 0 6px;font-weight:500;color:var(--text)}.checklist{list-style:decimal;margin:8px 0 0 20px;padding:0;font-size:13px;color:var(--text)}.checklist li{display:list-item;margin:6px 0}.action-btn{display:block;margin:16px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s}.action-btn:hover{background:var(--accent-hover)}.action-btn[aria-disabled="true"]{background:var(--text-muted);cursor:not-allowed;opacity:0.72}.action-btn[aria-disabled="true"]:hover{background:var(--text-muted)}.action-btn.adblock{background:#c50000;cursor:default;position:relative;padding-right:36px;border:2px solid #900}.container:not(.minimized) .action-btn.adblock{animation:pulse 0.6s ease-in-out 4 alternate}@media (prefers-reduced-motion:reduce){.container:not(.minimized) .action-btn.adblock{animation:none}}.action-btn.adblock::before{content:"\u26A0 ";font-weight:400}@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.03)}}@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.recheck-icon{display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:18px;font-weight:400;cursor:pointer;pointer-events:auto;opacity:0.8;transition:opacity 0.2s,transform 0.2s}.recheck-icon:hover{opacity:1}.action-btn.adblock .recheck-icon{display:inline-block}.recheck-icon.spinning{animation:spin 0.8s linear infinite}@keyframes spin{from{transform:translateY(-50%) rotate(0deg)}to{transform:translateY(-50%) rotate(360deg)}}.action-btn.has-code{position:relative;padding-right:40px}.copy-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;font-weight:400;cursor:pointer;opacity:0.7;transition:opacity 0.2s}.copy-icon:hover{opacity:1}.copy-icon.copied{opacity:1}.hide-site{display:block;margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;cursor:pointer;text-decoration:none;transition:color 0.2s}.hide-site:hover{color:var(--text);text-decoration:underline}.spenn-id{margin-top:14px}.spenn-id[hidden]{display:none}.spenn-id .setting-label{margin-bottom:0}.spenn-id-input{display:block;width:100%;margin-top:6px;padding:8px 10px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;letter-spacing:0.04em}.spenn-id-input:focus{outline:2px solid var(--accent);outline-offset:1px}.spenn-id-input[aria-invalid="true"]{border-color:#c50000}.spenn-id-hint{display:block;margin-top:4px;font-size:11px;color:var(--text-muted)}.spenn-id-hint.invalid{color:var(--text);font-weight:600}.info-link{position:absolute;bottom:8px;right:8px;width:16px;height:16px;font-size:9px;font-weight:bold;color:var(--text);background:var(--info-bg);border-radius:50%;display:flex;align-items:center;justify-content:center;text-decoration:none;opacity:0.2;cursor:pointer;transition:opacity 0.2s ease}.info-link:hover{opacity:0.45}.confirmation{text-align:center;padding:8px 0;color:var(--text)}.settings{display:none}.settings.active{display:block}.content.hidden{display:none}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px}:host(.tbvl-dark) .settings-title{color:#fff}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-title{color:#fff}}.setting-row{margin-bottom:16px}.setting-label{display:block;font-size:13px;color:var(--text-muted);margin-bottom:8px}.settings-grid{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:start;margin-bottom:16px}.settings-grid .setting-row{margin-bottom:0}.settings-grid .setting-row:nth-child(2){display:flex;flex-direction:column;align-items:flex-end}.settings-grid .setting-label{margin-bottom:6px}.theme-buttons{display:flex;gap:8px}.theme-btn{flex:1;padding:8px 12px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;cursor:pointer;transition:border-color 0.2s,background-color 0.2s,color 0.2s;text-align:center}.theme-btn:hover{border-color:var(--accent)}.theme-btn.active{background:var(--btn-bg-active);color:#fff;border-color:var(--btn-bg-active)}.position-buttons{flex-wrap:wrap;width:80px}.position-buttons .theme-btn{flex:0 0 calc(50% - 4px);padding:6px;font-size:16px}.settings-back{display:inline-block;margin-top:12px;font-size:13px;color:var(--accent);cursor:pointer;text-decoration:none}.settings-back:hover{text-decoration:underline}.hidden-sites-info{font-size:12px;color:var(--text-muted);margin-top:8px}.reset-hidden{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:none}.reset-hidden:hover{text-decoration:underline}.toggle-row{display:flex;align-items:center;justify-content:space-between}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:#fff}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.container.minimized .info-link{opacity:0;pointer-events:none}.cashback-mini{font-weight:700;font-size:15px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;height:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease,height 0.3s ease}.container.minimized .cashback-mini{opacity:1;max-width:150px;height:auto}.container.minimized .settings-btn,.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}@media (max-width:700px){.checklist{display:none}.reminder{display:none}}`;
 
 // src/ui/styles/reminder.css
-var reminder_default = ".title{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--accent)}.message{margin:0 0 12px;color:var(--text)}.tip{font-size:13px;color:var(--text-muted);margin:0}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.container{transition:width 0.3s ease,min-width 0.3s ease}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;padding:0 16px}.reminder-mini{font-weight:700;font-size:16px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease}.container.minimized .reminder-mini{opacity:1;max-width:50px}.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}";
+var reminder_default = ".title{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--accent)}.message{margin:0 0 12px;color:var(--text)}.tip{font-size:13px;color:var(--text-muted);margin:0}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.container{transition:width 0.3s ease,min-width 0.3s ease}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.reminder-mini{font-weight:700;font-size:16px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease}.container.minimized .reminder-mini{opacity:1;max-width:50px}.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}";
 
 // src/ui/styles/service-selector.css
 var service_selector_default = ".header{cursor:default}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px;color:var(--text)}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:var(--accent-contrast,#fff)}@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}.toggle-switch.shake{animation:shake 0.3s ease-in-out}.action-btn{display:block;margin:20px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s;max-width:200px;border:none}.action-btn:hover{background:var(--accent-hover)}";
@@ -1538,14 +1576,49 @@ var SNAPPING_DURATION_MS = 350;
 function makeCornerDraggable(container, onPositionChange) {
   let isDragging = false;
   let hasMoved = false;
-  let startX;
-  let startY;
-  let startLeft;
-  let startTop;
+  let wasMidSnap = false;
+  let docListenersAttached = false;
+  let snapTimer = null;
+  let startX = 0;
+  let startY = 0;
+  let startLeft = 0;
+  let startTop = 0;
   function getContainerRect() {
     return container.getBoundingClientRect();
   }
+  function clearSnapTimer() {
+    if (snapTimer !== null) {
+      clearTimeout(snapTimer);
+      snapTimer = null;
+    }
+  }
+  function attachDocumentListeners(isTouch) {
+    if (docListenersAttached) return;
+    docListenersAttached = true;
+    if (isTouch) {
+      document.addEventListener("touchmove", onDragMove, { passive: false });
+      document.addEventListener("touchend", onDragEnd, true);
+      document.addEventListener("touchcancel", onDragEnd, true);
+    } else {
+      document.addEventListener("mousemove", onDragMove);
+      document.addEventListener("mouseup", onDragEnd, true);
+    }
+  }
+  function detachDocumentListeners() {
+    if (!docListenersAttached) return;
+    docListenersAttached = false;
+    document.removeEventListener("mousemove", onDragMove);
+    document.removeEventListener("mouseup", onDragEnd, true);
+    document.removeEventListener("touchmove", onDragMove);
+    document.removeEventListener("touchend", onDragEnd, true);
+    document.removeEventListener("touchcancel", onDragEnd, true);
+  }
   function onDragStart(e) {
+    hasMoved = false;
+    const isTouch = e.type === "touchstart";
+    if (!isTouch && e.button !== 0) {
+      return;
+    }
     const target = e.target;
     if (target.closest("button, a, .settings-btn, .minimize-btn, .close-btn")) {
       return;
@@ -1554,21 +1627,35 @@ function makeCornerDraggable(container, onPositionChange) {
     if (!isMinimized && !target.closest(".header")) {
       return;
     }
-    isDragging = true;
-    hasMoved = false;
-    const rect = getContainerRect();
-    startLeft = rect.left;
-    startTop = rect.top;
-    if (e.type === "touchstart") {
+    if (isTouch) {
       const touch = e.touches[0];
-      if (touch) {
-        startX = touch.clientX;
-        startY = touch.clientY;
+      if (!touch) {
+        return;
       }
+      startX = touch.clientX;
+      startY = touch.clientY;
     } else {
       startX = e.clientX;
       startY = e.clientY;
     }
+    container.classList.remove("animate-in");
+    const rect = getContainerRect();
+    startLeft = rect.left;
+    startTop = rect.top;
+    if (snapTimer !== null) {
+      clearSnapTimer();
+      wasMidSnap = true;
+      container.classList.remove("snapping");
+      container.style.left = startLeft + "px";
+      container.style.top = startTop + "px";
+      container.style.right = "auto";
+      container.style.bottom = "auto";
+      container.style.transform = "";
+    } else {
+      wasMidSnap = false;
+    }
+    isDragging = true;
+    attachDocumentListeners(isTouch);
   }
   function onDragMove(e) {
     if (!isDragging) return;
@@ -1601,13 +1688,16 @@ function makeCornerDraggable(container, onPositionChange) {
       container.style.bottom = "auto";
     }
     e.preventDefault();
-    container.style.left = startLeft + deltaX + "px";
-    container.style.top = startTop + deltaY + "px";
+    container.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
   }
   function onDragEnd() {
     if (!isDragging) return;
     isDragging = false;
-    if (!hasMoved) {
+    detachDocumentListeners();
+    const shouldSnap = hasMoved || wasMidSnap;
+    const didMove = hasMoved;
+    wasMidSnap = false;
+    if (!shouldSnap) {
       return;
     }
     container.classList.remove("dragging");
@@ -1626,18 +1716,24 @@ function makeCornerDraggable(container, onPositionChange) {
     const margin = 20;
     const targetLeft = isRight ? viewportWidth - rect.width - margin : margin;
     const targetTop = isBottom ? viewportHeight - rect.height - margin : margin;
+    const snapDeltaX = targetLeft - startLeft;
+    const snapDeltaY = targetTop - startTop;
     container.classList.add("snapping");
-    container.style.left = targetLeft + "px";
-    container.style.top = targetTop + "px";
-    setTimeout(() => {
+    container.style.transform = `translate3d(${snapDeltaX}px, ${snapDeltaY}px, 0)`;
+    clearSnapTimer();
+    snapTimer = setTimeout(() => {
+      snapTimer = null;
       container.classList.remove("snapping");
       container.style.left = "";
       container.style.top = "";
       container.style.right = "";
       container.style.bottom = "";
+      container.style.transform = "";
       container.classList.add(position);
     }, SNAPPING_DURATION_MS);
-    onPositionChange(position);
+    if (didMove) {
+      void onPositionChange(position);
+    }
   }
   function onClickCapture(e) {
     if (hasMoved) {
@@ -1646,20 +1742,16 @@ function makeCornerDraggable(container, onPositionChange) {
     }
   }
   container.addEventListener("mousedown", onDragStart);
-  document.addEventListener("mousemove", onDragMove);
-  document.addEventListener("mouseup", onDragEnd);
   container.addEventListener("click", onClickCapture, true);
   container.addEventListener("touchstart", onDragStart, { passive: true });
-  document.addEventListener("touchmove", onDragMove, { passive: false });
-  document.addEventListener("touchend", onDragEnd);
   return function cleanup() {
+    isDragging = false;
+    wasMidSnap = false;
+    clearSnapTimer();
+    detachDocumentListeners();
     container.removeEventListener("mousedown", onDragStart);
-    document.removeEventListener("mousemove", onDragMove);
-    document.removeEventListener("mouseup", onDragEnd);
     container.removeEventListener("click", onClickCapture, true);
     container.removeEventListener("touchstart", onDragStart);
-    document.removeEventListener("touchmove", onDragMove);
-    document.removeEventListener("touchend", onDragEnd);
   };
 }
 
@@ -1830,7 +1922,6 @@ function createNotification(options) {
   const { match, settings, services, i18n, fetcher, sessionStorage, currentHost, currentPathname, onClose } = options;
   const service = match.service;
   const shadowHost = createShadowHost();
-  appendToBody(shadowHost);
   const shadowRoot = shadowHost.attachShadow({ mode: "closed" });
   injectStyles(shadowRoot, getNotificationStyles());
   const container = document.createElement("div");
@@ -1890,8 +1981,7 @@ function createNotification(options) {
   content.appendChild(actionBtn);
   content.appendChild(hideSiteLink);
   body.appendChild(content);
-  const settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
-  body.appendChild(settingsPanel);
+  let settingsPanel = null;
   const infoLink = document.createElement("a");
   infoLink.className = "info-link";
   infoLink.href = "https://github.com/kristofferR/BonusVarsler";
@@ -1906,8 +1996,12 @@ function createNotification(options) {
   if (settings.getStartMinimized()) {
     container.classList.add("minimized");
   }
+  appendToBody(shadowHost);
   let draggableCleanup = null;
+  let isClosed = false;
   function closeNotification() {
+    if (isClosed) return;
+    isClosed = true;
     draggableCleanup?.();
     shadowHost.remove();
     document.removeEventListener("keydown", handleKeydown);
@@ -1925,6 +2019,10 @@ function createNotification(options) {
   document.addEventListener("keydown", handleKeydown);
   const openSettings = (e) => {
     e.stopPropagation();
+    if (!settingsPanel) {
+      settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
+      body.appendChild(settingsPanel);
+    }
     content.classList.add("hidden");
     settingsPanel.classList.add("active");
     const spennIdInput = settingsPanel.querySelector(".spenn-id-input");
@@ -1966,15 +2064,19 @@ function createNotification(options) {
   if (service.type !== "code" && service.type !== "info" && actionBtn.getAttribute("aria-disabled") !== "true") {
     const originalHref = actionBtn.getAttribute("href") || "";
     const originalText = actionBtn.childNodes[0]?.textContent || "";
+    let isChecking = false;
     const handleRecheck = async (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (isClosed || isChecking) return;
+      isChecking = true;
       if (actionBtn.childNodes[0]) {
         actionBtn.childNodes[0].textContent = i18n.getMessage("checkingAdblock");
       }
       recheckIcon.classList.add("spinning");
       try {
         const isBlocked = await detectAdblock(fetcher);
+        if (isClosed) return;
         if (isBlocked) {
           actionBtn.classList.add("adblock");
           if (actionBtn.childNodes[0]) {
@@ -1990,6 +2092,7 @@ function createNotification(options) {
           restoreActionButtonHref(actionBtn, originalHref);
         }
       } catch {
+        if (isClosed) return;
         actionBtn.classList.remove("adblock");
         actionBtn.style.animation = "";
         if (actionBtn.childNodes[0]) {
@@ -1997,7 +2100,10 @@ function createNotification(options) {
         }
         restoreActionButtonHref(actionBtn, originalHref);
       } finally {
-        recheckIcon.classList.remove("spinning");
+        isChecking = false;
+        if (!isClosed) {
+          recheckIcon.classList.remove("spinning");
+        }
       }
     };
     recheckIcon.addEventListener("click", handleRecheck);
@@ -2007,6 +2113,7 @@ function createNotification(options) {
       }
     });
     detectAdblock(fetcher).then((isBlocked) => {
+      if (isClosed) return;
       if (isBlocked) {
         actionBtn.classList.add("adblock");
         if (actionBtn.childNodes[0]) {
@@ -2074,39 +2181,46 @@ function createCashbackDisplay(match, container, cashbackText) {
   const cashback = document.createElement("span");
   cashback.className = "cashback";
   cashback.textContent = cashbackText;
-  if (match.cashbackDetails && match.cashbackDetails.length > 1) {
+  const details = match.cashbackDetails;
+  if (details && details.length > 1) {
     cashback.classList.add("has-details");
-    const tooltip = document.createElement("div");
-    tooltip.className = "cashback-tooltip";
-    for (const detail of match.cashbackDetails) {
-      const item = document.createElement("div");
-      item.className = "cashback-tooltip-item";
-      const value = document.createElement("span");
-      value.className = "cashback-tooltip-value";
-      value.textContent = detail.type === "PERCENTAGE" ? `${detail.value}%` : `${detail.value} kr`;
-      const desc = document.createElement("span");
-      desc.className = "cashback-tooltip-desc";
-      desc.textContent = detail.description || "";
-      item.appendChild(value);
-      item.appendChild(desc);
-      tooltip.appendChild(item);
-    }
-    cashback.appendChild(tooltip);
+    let tooltip = null;
+    const ensureTooltip = () => {
+      if (tooltip) return tooltip;
+      tooltip = document.createElement("div");
+      tooltip.className = "cashback-tooltip";
+      for (const detail of details) {
+        const item = document.createElement("div");
+        item.className = "cashback-tooltip-item";
+        const value = document.createElement("span");
+        value.className = "cashback-tooltip-value";
+        value.textContent = detail.type === "PERCENTAGE" ? `${detail.value}%` : `${detail.value} kr`;
+        const desc = document.createElement("span");
+        desc.className = "cashback-tooltip-desc";
+        desc.textContent = detail.description || "";
+        item.appendChild(value);
+        item.appendChild(desc);
+        tooltip.appendChild(item);
+      }
+      cashback.appendChild(tooltip);
+      return tooltip;
+    };
     const positionTooltip = () => {
+      const tooltipEl = ensureTooltip();
       const containerRect = container.getBoundingClientRect();
       const isRightSide = container.classList.contains("bottom-right") || container.classList.contains("top-right");
       const bottom = window.innerHeight - containerRect.bottom;
-      tooltip.style.bottom = `${bottom}px`;
-      tooltip.style.top = "auto";
+      tooltipEl.style.bottom = `${bottom}px`;
+      tooltipEl.style.top = "auto";
       if (isRightSide) {
-        tooltip.style.right = `${window.innerWidth - containerRect.left + 12}px`;
-        tooltip.style.left = "auto";
+        tooltipEl.style.right = `${window.innerWidth - containerRect.left + 12}px`;
+        tooltipEl.style.left = "auto";
       } else {
-        tooltip.style.left = `${containerRect.right + 12}px`;
-        tooltip.style.right = "auto";
+        tooltipEl.style.left = `${containerRect.right + 12}px`;
+        tooltipEl.style.right = "auto";
       }
       const maxHeight = containerRect.bottom - 20;
-      tooltip.style.maxHeight = `${Math.min(maxHeight, window.innerHeight * 0.7)}px`;
+      tooltipEl.style.maxHeight = `${Math.min(maxHeight, window.innerHeight * 0.7)}px`;
     };
     cashback.addEventListener("mouseenter", positionTooltip);
     cashback.addEventListener("click", (e) => {
@@ -2273,10 +2387,9 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
   }
   actionBtn.appendChild(recheckIcon);
   const replayAdblockFeedback = () => {
+    actionBtn.style.animation = "none";
+    void actionBtn.offsetWidth;
     actionBtn.style.animation = "shake 0.3s ease-in-out";
-    actionBtn.addEventListener("animationend", () => {
-      actionBtn.style.animation = "pulse 0.7s infinite alternate ease-in-out";
-    }, { once: true });
   };
   actionBtn.addEventListener("click", (e) => {
     if (actionBtn.classList.contains("adblock")) {
@@ -2542,9 +2655,8 @@ function isValidHexColor(color) {
 }
 function createReminderNotification(options) {
   const { service, settings, i18n, onClose } = options;
-  const previousActiveElement = document.activeElement;
+  let previousActiveElement = document.activeElement;
   const shadowHost = createShadowHost();
-  appendToBody(shadowHost);
   const shadowRoot = shadowHost.attachShadow({ mode: "open" });
   const safeColor = isValidHexColor(service.color) ? service.color : "#4D4DFF";
   const styleOverride = `
@@ -2615,13 +2727,19 @@ function createReminderNotification(options) {
   container.appendChild(header);
   container.appendChild(body);
   shadowRoot.appendChild(container);
+  appendToBody(shadowHost);
   let draggableCleanup = null;
+  let isClosed = false;
   function closeNotification() {
+    if (isClosed) return;
+    isClosed = true;
     draggableCleanup?.();
     shadowHost.remove();
     document.removeEventListener("keydown", handleKeydown);
-    if (previousActiveElement && typeof previousActiveElement.focus === "function") {
-      previousActiveElement.focus();
+    const elementToFocus = previousActiveElement;
+    previousActiveElement = null;
+    if (elementToFocus && typeof elementToFocus.focus === "function") {
+      elementToFocus.focus();
     }
     onClose?.();
   }
