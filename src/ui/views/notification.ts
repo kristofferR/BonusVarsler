@@ -160,11 +160,14 @@ export function createNotification(options: NotificationOptions): HTMLElement {
 
   // Event handlers
   let draggableCleanup: CleanupFunction | null = null;
+  let adblockController: AbortController | null = null;
   let isClosed = false;
 
   function closeNotification() {
     if (isClosed) return;
     isClosed = true;
+    adblockController?.abort();
+    adblockController = null;
     draggableCleanup?.();
     shadowHost.remove();
     document.removeEventListener("keydown", handleKeydown);
@@ -246,6 +249,13 @@ export function createNotification(options: NotificationOptions): HTMLElement {
     const originalText = actionBtn.childNodes[0]?.textContent || "";
     let isChecking = false;
 
+    const startAdblockController = (): AbortController => {
+      adblockController?.abort();
+      const controller = new AbortController();
+      adblockController = controller;
+      return controller;
+    };
+
     const handleRecheck = async (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
@@ -257,9 +267,10 @@ export function createNotification(options: NotificationOptions): HTMLElement {
       }
       recheckIcon.classList.add("spinning");
 
+      const controller = startAdblockController();
       try {
-        const isBlocked = await detectAdblock(fetcher);
-        if (isClosed) return;
+        const isBlocked = await detectAdblock(fetcher, controller.signal);
+        if (isClosed || controller.signal.aborted) return;
 
         if (isBlocked) {
           actionBtn.classList.add("adblock");
@@ -276,7 +287,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
           restoreActionButtonHref(actionBtn, originalHref);
         }
       } catch {
-        if (isClosed) return;
+        if (isClosed || controller.signal.aborted) return;
         // On error, restore original state
         actionBtn.classList.remove("adblock");
         actionBtn.style.animation = "";
@@ -299,9 +310,10 @@ export function createNotification(options: NotificationOptions): HTMLElement {
       }
     });
 
-    // Initial adblock check
-    detectAdblock(fetcher).then((isBlocked) => {
-      if (isClosed) return;
+    // Initial adblock check (aborted automatically if closed or recheck starts)
+    const initialController = startAdblockController();
+    detectAdblock(fetcher, initialController.signal).then((isBlocked) => {
+      if (isClosed || initialController.signal.aborted) return;
       if (isBlocked) {
         actionBtn.classList.add("adblock");
         if (actionBtn.childNodes[0]) {

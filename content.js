@@ -66,6 +66,30 @@
       }
       await getBrowserAPI().storage.local.set(items);
     }
+    async commitFeedCache(expectedGeneration, items, removeKeys) {
+      const response = await getBrowserAPI().runtime.sendMessage({
+        type: "commitFeedCache",
+        expectedGeneration,
+        items,
+        removeKeys
+      });
+      if (!response || response.error) {
+        throw new Error(response?.error || "Feed cache commit failed");
+      }
+      return {
+        committed: response.committed === true,
+        generation: typeof response.generation === "number" ? response.generation : 0
+      };
+    }
+    async clearFeedCache(_keys) {
+      const response = await getBrowserAPI().runtime.sendMessage({
+        type: "clearFeedCache"
+      });
+      if (!response?.cleared) {
+        throw new Error(response?.error || "Feed cache clear failed");
+      }
+      return typeof response.generation === "number" ? response.generation : 0;
+    }
   };
   var extensionStorageInstance = null;
   function getExtensionStorage() {
@@ -124,6 +148,8 @@
     hostIndex: "BonusVarsler_HostIndex_v1",
     hostBloom: "BonusVarsler_HostBloom_v1",
     feedBucketPrefix: "BonusVarsler_FeedBucket_",
+    feedEtag: "BonusVarsler_FeedEtag_v1",
+    feedGeneration: "BonusVarsler_FeedGen_v1",
     hiddenSites: "BonusVarsler_HiddenSites",
     blacklistedSites: "BonusVarsler_BlacklistedSites",
     theme: "BonusVarsler_Theme",
@@ -159,6 +185,15 @@
     { length: FEED_BUCKET_COUNT },
     (_, index) => getFeedBucketKey(index)
   );
+  var ALL_FEED_CACHE_KEYS = [
+    STORAGE_KEYS.feedData,
+    STORAGE_KEYS.feedTime,
+    STORAGE_KEYS.feedServices,
+    STORAGE_KEYS.hostIndex,
+    STORAGE_KEYS.hostBloom,
+    STORAGE_KEYS.feedEtag,
+    ...ALL_FEED_BUCKET_KEYS
+  ];
   var CURRENT_VERSION = "10.1";
   var MESSAGE_SHOWN_KEY_PREFIX = "BonusVarsler_MessageShown_";
   var PAGE_VISIT_COUNT_PREFIX = "BonusVarsler_PageVisits_";
@@ -586,7 +621,7 @@ ${candidate}
       STORAGE_KEYS.hostBloom
     ];
     const bloomResult = STORAGE_KEYS.hostBloom in base ? mightContainHost(base[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
-    if (bloomResult !== false) {
+    if (bloomResult !== false && typeof storage.getMany === "function") {
       desiredKeys.push(STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys);
     }
     const keysToFetch = desiredKeys.filter((key) => !(key in base));

@@ -3,6 +3,11 @@
  * Abstracts browser.storage.local and GM.getValue/setValue
  */
 
+export interface FeedCacheCommitResult {
+  committed: boolean;
+  generation: number;
+}
+
 export interface StorageAdapter {
   /**
    * Get a value from storage
@@ -36,6 +41,23 @@ export interface StorageAdapter {
    * Rejects if the write fails so callers can avoid cleaning up prior state on partial/failed writes.
    */
   setMany?(items: Record<string, unknown>): Promise<void>;
+
+  /**
+   * Optional single-writer generation-checked feed cache commit.
+   * When expectedGeneration is non-null, commits only if the persisted generation matches,
+   * advancing the generation atomically in the same write batch.
+   */
+  commitFeedCache?(
+    expectedGeneration: number | null,
+    items: Record<string, unknown>,
+    removeKeys?: string[]
+  ): Promise<FeedCacheCommitResult>;
+
+  /**
+   * Optional single-writer feed cache clear serialized with commitFeedCache.
+   * Removes the feed cache keys and advances the persisted generation counter.
+   */
+  clearFeedCache?(keys: string[]): Promise<number>;
 }
 
 /**
@@ -86,6 +108,100 @@ export async function storageSetMany(
     return;
   }
   await Promise.all(entries.map(([key, value]) => storage.set(key, value)));
+}
+
+const adapterFeedQueues = new WeakMap<StorageAdapter, Promise<unknown>>();
+
+function enqueueAdapterFeedOp<T>(storage: StorageAdapter, op: () => Promise<T>): Promise<T> {
+  const prev = adapterFeedQueues.get(storage) ?? Promise.resolve();
+  const next = prev.then(op, op);
+  adapterFeedQueues.set(
+    storage,
+    next.catch(() => {})
+  );
+  return next;
+}
+
+export function normalizeFeedGeneration(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+/**
+ * Commit feed cache updates through a single serialized writer with generation checking.
+ * Uses storage.commitFeedCache (background worker single writer in extensions) when provided,
+ * otherwise serializes check + commit + cleanup per StorageAdapter instance.
+ */
+export async function storageCommitFeedCache(
+  storage: StorageAdapter,
+  generationKey: string,
+  expectedGeneration: number | null,
+  items: Record<string, unknown>,
+  removeKeys?: string[]
+): Promise<FeedCacheCommitResult> {
+  if (typeof storage.commitFeedCache === "function") {
+    return await storage.commitFeedCache(expectedGeneration, items, removeKeys);
+  }
+
+  return enqueueAdapterFeedOp(storage, async () => {
+    const rawGen = await storage.get<unknown>(generationKey, 0);
+    const currentGen = normalizeFeedGeneration(rawGen);
+    if (expectedGeneration !== null && currentGen !== expectedGeneration) {
+      return { committed: false, generation: currentGen };
+    }
+
+    const nextGen = currentGen + 1;
+    await storageSetMany(storage, {
+      ...items,
+      [generationKey]: nextGen,
+    });
+
+    if (removeKeys && removeKeys.length > 0) {
+      try {
+        await storage.remove(removeKeys);
+      } catch {
+        // Ignore cleanup failures after atomic commit succeeded
+      }
+    }
+
+    return { committed: true, generation: nextGen };
+  });
+}
+
+/**
+ * Clear feed cache keys and advance the feed cache generation through the same single writer
+ * as storageCommitFeedCache so late commits cannot revive cleared data.
+ */
+export async function storageClearFeedCache(
+  storage: StorageAdapter,
+  generationKey: string,
+  keys: string[]
+): Promise<number> {
+  if (typeof storage.clearFeedCache === "function") {
+    return await storage.clearFeedCache(keys);
+  }
+
+  return enqueueAdapterFeedOp(storage, async () => {
+    const rawGen = await storage.get<unknown>(generationKey, 0);
+    const nextGen = normalizeFeedGeneration(rawGen) + 1;
+    if (supportsAtomicBatch(storage)) {
+      // Atomically invalidate every cache key and advance the generation in one batch,
+      // then remove the invalidated keys as best-effort cleanup.
+      const invalidation: Record<string, unknown> = { [generationKey]: nextGen };
+      for (const key of keys) {
+        invalidation[key] = null;
+      }
+      await storageSetMany(storage, invalidation);
+      try {
+        await storage.remove(keys);
+      } catch {
+        // Keys are already invalidated and generation bumped
+      }
+    } else {
+      await storage.remove(keys);
+      await storage.set(generationKey, nextGen);
+    }
+    return nextGen;
+  });
 }
 
 /**

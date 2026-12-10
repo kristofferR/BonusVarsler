@@ -4,10 +4,10 @@
  */
 
 import type { StorageAdapter } from "../storage/types.js";
-import { storageGetMany, storageSetMany } from "../storage/types.js";
+import { storageClearFeedCache, storageGetMany, storageSetMany } from "../storage/types.js";
 import type { Position, Theme } from "../config/constants.js";
 import {
-  ALL_FEED_BUCKET_KEYS,
+  ALL_FEED_CACHE_KEYS,
   SETTINGS_STORAGE_KEYS,
   STORAGE_KEYS,
   LEGACY_KEYS,
@@ -107,14 +107,14 @@ export class Settings {
         const isExistingUser =
           storedVersion !== null || existingEnabledServices !== null || isLegacyUser;
 
-        // Remove all cache-related (old + sharded) and legacy keys (v3 and v4)
-        const keysToRemove = [
-          STORAGE_KEYS.feedData,
-          STORAGE_KEYS.feedTime,
-          STORAGE_KEYS.hostIndex,
-          STORAGE_KEYS.hostBloom,
-          STORAGE_KEYS.feedServices,
-          ...ALL_FEED_BUCKET_KEYS,
+        // Remove all cache-related (old + sharded) via the serialized cache writer so any
+        // concurrent refresh sees the bumped generation, then remove legacy keys (v3 and v4)
+        await storageClearFeedCache(
+          this.storage,
+          STORAGE_KEYS.feedGeneration,
+          [...ALL_FEED_CACHE_KEYS]
+        );
+        await this.storage.remove([
           LEGACY_KEYS.feedData_v3,
           LEGACY_KEYS.feedTime_v3,
           LEGACY_KEYS.hostIndex_v3,
@@ -122,9 +122,7 @@ export class Settings {
           LEGACY_KEYS.feedTime_v4,
           LEGACY_KEYS.hostIndex_v4,
           STORAGE_KEYS.reminderShown,
-        ];
-
-        await this.storage.remove(keysToRemove);
+        ]);
 
         const updates: Record<string, unknown> = {
           [STORAGE_KEYS.version]: CURRENT_VERSION,

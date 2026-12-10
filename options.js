@@ -83,21 +83,11 @@ const KEYS = {
   position: "BonusVarsler_Position",
   sitePositions: "BonusVarsler_SitePositions",
   feedData: "BonusVarsler_FeedData_v1",
-  feedTime: "BonusVarsler_FeedTime_v1",
   feedServices: "BonusVarsler_Services_v1",
-  hostIndex: "BonusVarsler_HostIndex_v1",
-  hostBloom: "BonusVarsler_HostBloom_v1",
-  feedBucketPrefix: "BonusVarsler_FeedBucket_",
   language: "BonusVarsler_Language",
   enabledServices: "BonusVarsler_EnabledServices",
   spennId: "BonusVarsler_SpennId",
 };
-
-const FEED_BUCKET_COUNT = 32;
-const ALL_FEED_BUCKET_KEYS = Array.from(
-  { length: FEED_BUCKET_COUNT },
-  (_, index) => `${KEYS.feedBucketPrefix}${index}`
-);
 
 // Messages cache & state
 let messages = {};
@@ -665,14 +655,13 @@ function initSpennId(initialSpennId) {
 function initClearCache() {
   document.getElementById("clear-cache").addEventListener("click", async () => {
     try {
-      await browser.storage.local.remove([
-        KEYS.feedData,
-        KEYS.feedTime,
-        KEYS.hostIndex,
-        KEYS.hostBloom,
-        KEYS.feedServices,
-        ...ALL_FEED_BUCKET_KEYS,
-      ]);
+      // Route through the background single writer so cache invalidation and generation
+      // advancement stay serialized with in-flight feed refreshes; propagate failure instead
+      // of falling back to an unqueued removal.
+      const response = await browser.runtime.sendMessage({ type: "clearFeedCache" });
+      if (!response || !response.cleared) {
+        throw new Error(response?.error || "Failed to clear cache");
+      }
       showStatus(i18n("cacheCleared"));
     } catch {
       console.error("Failed to clear cache");

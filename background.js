@@ -8,6 +8,8 @@ const CONFIG = {
     "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
   maxRetries: 5,
   retryDelays: [100, 500, 1000, 2000, 4000],
+  feedFetchTimeoutMs: 10000,
+  adblockFetchTimeoutMs: 3000,
 };
 
 // The only URLs the adblock probe may fetch. Keep in sync with AD_TEST_URLS in
@@ -19,32 +21,216 @@ const AD_TEST_URLS = [
   "https://srvtrck.com/assets/css/LineIcons.css",
 ];
 
+// Keep in sync with STORAGE_KEYS / ALL_FEED_CACHE_KEYS in src/config/constants.ts
+const FEED_GEN_KEY = "BonusVarsler_FeedGen_v1";
+const FEED_BUCKET_PREFIX = "BonusVarsler_FeedBucket_";
+const FEED_BUCKET_COUNT = 32;
+const FEED_CACHE_KEYS = [
+  "BonusVarsler_FeedData_v1",
+  "BonusVarsler_FeedTime_v1",
+  "BonusVarsler_Services_v1",
+  "BonusVarsler_HostIndex_v1",
+  "BonusVarsler_HostBloom_v1",
+  "BonusVarsler_FeedEtag_v1",
+  ...Array.from({ length: FEED_BUCKET_COUNT }, (_, i) => `${FEED_BUCKET_PREFIX}${i}`),
+];
+const ALLOWED_FEED_CACHE_KEYS = new Set(FEED_CACHE_KEYS);
+
+// Single-writer queue serializing all generation-checked feed cache commits and clears
+let feedCacheQueue = Promise.resolve();
+
+function enqueueFeedCacheOp(fn) {
+  const next = feedCacheQueue.then(fn, fn);
+  feedCacheQueue = next.catch(() => {});
+  return next;
+}
+
+function normalizeGeneration(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+function commitFeedCacheOp(expectedGeneration, items, removeKeys) {
+  return enqueueFeedCacheOp(async () => {
+    if (
+      (expectedGeneration !== null &&
+        !(typeof expectedGeneration === "number" && Number.isInteger(expectedGeneration) && expectedGeneration >= 0)) ||
+      !items ||
+      typeof items !== "object" ||
+      Array.isArray(items)
+    ) {
+      return { committed: false, generation: 0, error: "invalid_payload" };
+    }
+
+    for (const key of Object.keys(items)) {
+      if (!ALLOWED_FEED_CACHE_KEYS.has(key)) {
+        return { committed: false, generation: 0, error: "disallowed_key" };
+      }
+    }
+
+    const safeRemoveKeys = Array.isArray(removeKeys)
+      ? removeKeys.filter((k) => typeof k === "string" && ALLOWED_FEED_CACHE_KEYS.has(k))
+      : [];
+
+    const current = await browser.storage.local.get([FEED_GEN_KEY]);
+    const currentGen = normalizeGeneration(current?.[FEED_GEN_KEY]);
+    if (expectedGeneration !== null && currentGen !== expectedGeneration) {
+      return { committed: false, generation: currentGen };
+    }
+
+    const nextGen = currentGen + 1;
+    await browser.storage.local.set({
+      ...items,
+      [FEED_GEN_KEY]: nextGen,
+    });
+
+    if (safeRemoveKeys.length > 0) {
+      try {
+        await browser.storage.local.remove(safeRemoveKeys);
+      } catch {
+        // Ignore legacy cleanup failures after atomic commit succeeded
+      }
+    }
+
+    return { committed: true, generation: nextGen };
+  });
+}
+
+function clearFeedCacheOp() {
+  return enqueueFeedCacheOp(async () => {
+    const current = await browser.storage.local.get([FEED_GEN_KEY]);
+    const nextGen = normalizeGeneration(current?.[FEED_GEN_KEY]) + 1;
+    // Atomically invalidate every cache key and advance the generation in one write so a
+    // storage failure can never delete buckets while leaving the old generation behind.
+    const invalidation = { [FEED_GEN_KEY]: nextGen };
+    for (const key of FEED_CACHE_KEYS) {
+      invalidation[key] = null;
+    }
+    await browser.storage.local.set(invalidation);
+    try {
+      await browser.storage.local.remove(FEED_CACHE_KEYS);
+    } catch {
+      // Keys are already invalidated and generation bumped; best-effort cleanup
+    }
+    return { cleared: true, generation: nextGen };
+  });
+}
+
+// In-flight feed request deduplication keyed by normalized ETag ("" for unconditional).
+// An unconditional fetch satisfies any caller; a conditional fetch is shared only with
+// callers presenting the same ETag so a 304 response never leaves a tab without feed data.
+const pendingFeedRequests = new Map();
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function createTimeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return { signal: AbortSignal.timeout(ms), cleanup: () => {} };
+  }
+  if (typeof AbortController === "undefined") {
+    return { signal: undefined, cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    const err = new Error("TimeoutError");
+    err.name = "TimeoutError";
+    controller.abort(err);
+  }, ms);
+  return {
+    signal: controller.signal,
+    cleanup: () => clearTimeout(timer),
+  };
 }
 
 function isValidFeed(feed) {
   return feed && typeof feed.merchants === "object" && feed.merchants !== null;
 }
 
-async function fetchFeedWithRetry(url, retries = CONFIG.maxRetries) {
-  for (let attempt = 0; attempt < retries; attempt++) {
+function normalizeEtag(etag) {
+  return typeof etag === "string" && etag.trim() ? etag.trim() : null;
+}
+
+async function fetchFeedOnce(url, etag) {
+  const headers = {
+    Accept: "application/json",
+  };
+  if (etag) {
+    headers["If-None-Match"] = etag;
+  }
+
+  const { signal, cleanup } = createTimeoutSignal(CONFIG.feedFetchTimeoutMs);
+  try {
+    let response;
     try {
-      const response = await fetch(url, {
-        headers: {
-          Accept: "application/json",
-          "Cache-Control": "no-cache",
-        },
+      response = await fetch(url, {
+        cache: "no-cache",
+        headers,
+        signal,
       });
-      if (response.ok) {
+    } catch (err) {
+      const timedOut =
+        signal?.aborted ||
+        (err && (err.name === "TimeoutError" || err.name === "AbortError"));
+      if (timedOut) {
+        return { kind: "failed" };
+      }
+      return etag ? { kind: "retry-plain" } : { kind: "failed" };
+    }
+
+    if (etag && response.status === 403) {
+      return { kind: "retry-plain" };
+    }
+
+    if (etag && response.status === 304) {
+      return {
+        kind: "result",
+        value: {
+          notModified: true,
+          etag: response.headers?.get("etag") || etag,
+        },
+      };
+    }
+
+    if (response.ok) {
+      try {
         const feed = await response.json();
         if (isValidFeed(feed)) {
-          return feed;
+          return {
+            kind: "result",
+            value: {
+              feed,
+              etag: response.headers?.get("etag") || null,
+            },
+          };
         }
+      } catch {
+        // Invalid JSON response
       }
-    } catch {
-      // Network error
     }
+
+    return { kind: "failed" };
+  } finally {
+    cleanup();
+  }
+}
+
+async function fetchFeedWithRetry(url, etag = null, retries = CONFIG.maxRetries) {
+  let activeEtag = etag;
+
+  for (let attempt = 0; attempt < retries; attempt++) {
+    let outcome = await fetchFeedOnce(url, activeEtag);
+    if (outcome.kind === "retry-plain") {
+      // raw.githubusercontent.com rejects CORS preflights with HTTP 403 (or network
+      // TypeError) when host_permissions are revoked; retry immediately as a simple GET.
+      activeEtag = null;
+      outcome = await fetchFeedOnce(url, null);
+    }
+
+    if (outcome.kind === "result") {
+      return outcome.value;
+    }
+
     if (attempt < retries - 1) {
       await sleep(CONFIG.retryDelays[attempt] || 4000);
     }
@@ -53,9 +239,10 @@ async function fetchFeedWithRetry(url, retries = CONFIG.maxRetries) {
 }
 
 async function fetchBundledFallback() {
+  const { signal, cleanup } = createTimeoutSignal(CONFIG.feedFetchTimeoutMs);
   try {
     const url = browser.runtime.getURL("data/sitelist.json");
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
     if (response.ok) {
       const feed = await response.json();
       if (isValidFeed(feed)) {
@@ -64,42 +251,205 @@ async function fetchBundledFallback() {
     }
   } catch {
     // Bundled file not available
+  } finally {
+    cleanup();
   }
   return null;
 }
 
-async function getFeed() {
+async function fetchFeedResult(etag) {
   // Try primary feed (GitHub, updated daily)
-  const feed = await fetchFeedWithRetry(CONFIG.feedUrl);
-  if (feed) {
-    return feed;
+  const remoteResult = await fetchFeedWithRetry(CONFIG.feedUrl, etag);
+  if (remoteResult) {
+    return remoteResult;
   }
 
   // Fallback: bundled feed packaged with the extension
-  return fetchBundledFallback();
+  const bundled = await fetchBundledFallback();
+  return { feed: bundled, etag: null };
+}
+
+function getFeed(rawEtag, rawGeneration) {
+  const etag = normalizeEtag(rawEtag);
+  const genScope =
+    typeof rawGeneration === "number" && Number.isInteger(rawGeneration) && rawGeneration >= 0
+      ? String(rawGeneration)
+      : "none";
+  const unconditionalKey = `${genScope}:`;
+  const key = `${genScope}:${etag || ""}`;
+
+  // Reuse an in-flight unconditional fetch or exact-ETag match ONLY within the same
+  // cache generation, so post-clear/post-update callers never join an older pre-change fetch.
+  const existing = pendingFeedRequests.get(unconditionalKey) || pendingFeedRequests.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const request = fetchFeedResult(etag).finally(() => {
+    pendingFeedRequests.delete(key);
+  });
+  pendingFeedRequests.set(key, request);
+  return request;
+}
+
+function probeAdblockUrl(url, externalSignal) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => {
+        const err = new Error("TimeoutError");
+        err.name = "TimeoutError";
+        controller.abort(err);
+      }, CONFIG.adblockFetchTimeoutMs)
+    : null;
+
+  const onExternalAbort = () => {
+    if (controller && !controller.signal.aborted) {
+      const err = new Error("AbortError");
+      err.name = "AbortError";
+      controller.abort(err);
+    }
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      onExternalAbort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  const cleanup = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  };
+
+  if (controller?.signal.aborted) {
+    cleanup();
+    return Promise.resolve({ blocked: false });
+  }
+
+  // No referrer or credentials: the ad network learns nothing about the user.
+  return fetch(url, {
+    mode: "no-cors",
+    referrerPolicy: "no-referrer",
+    credentials: "omit",
+    cache: "no-store",
+    signal: controller?.signal,
+  }).then(
+    () => {
+      cleanup();
+      return { blocked: false };
+    },
+    (err) => {
+      cleanup();
+      const aborted =
+        controller?.signal.aborted ||
+        (err && (err.name === "TimeoutError" || err.name === "AbortError"));
+      return { blocked: !aborted };
+    }
+  );
+}
+
+// Handle abortable adblock probe ports: disconnecting cancels the in-flight fetch immediately
+if (browser.runtime.onConnect) {
+  browser.runtime.onConnect.addListener((port) => {
+    if (!port || port.name !== "adblockProbe") {
+      return;
+    }
+
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    let disconnected = false;
+    let started = false;
+
+    const onDisconnect = () => {
+      disconnected = true;
+      if (controller && !controller.signal.aborted) {
+        const err = new Error("AbortError");
+        err.name = "AbortError";
+        controller.abort(err);
+      }
+    };
+
+    port.onDisconnect.addListener(onDisconnect);
+
+    port.onMessage.addListener((message) => {
+      if (
+        started ||
+        disconnected ||
+        !message ||
+        message.type !== "checkUrlBlocked" ||
+        !AD_TEST_URLS.includes(message.url)
+      ) {
+        if (!started && !disconnected) {
+          try {
+            port.disconnect();
+          } catch {
+            // Already closed
+          }
+        }
+        return;
+      }
+      started = true;
+
+      probeAdblockUrl(message.url, controller?.signal).then((result) => {
+        if (disconnected) {
+          return;
+        }
+        try {
+          port.postMessage(result);
+        } catch {
+          // Port closed before reply
+        }
+        try {
+          port.disconnect();
+        } catch {
+          // Already disconnected
+        }
+      });
+    });
+  });
 }
 
 // Handle messages from content script
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message) {
+    return;
+  }
+
   if (message.type === "fetchFeed") {
-    getFeed().then((feed) => {
-      sendResponse({ feed });
+    getFeed(message.etag, message.generation).then((result) => {
+      sendResponse(result);
     });
     return true; // Keep the message channel open for async response
   }
 
+  if (message.type === "commitFeedCache") {
+    const expectedGeneration =
+      message.expectedGeneration === undefined ? null : message.expectedGeneration;
+    commitFeedCacheOp(expectedGeneration, message.items, message.removeKeys).then(
+      (result) => sendResponse(result),
+      () => sendResponse({ committed: false, generation: 0, error: "storage_error" })
+    );
+    return true;
+  }
+
+  if (message.type === "clearFeedCache") {
+    clearFeedCacheOp().then(
+      (result) => sendResponse(result),
+      () => sendResponse({ cleared: false, generation: 0, error: "storage_error" })
+    );
+    return true;
+  }
+
   if (message.type === "checkUrlBlocked" && AD_TEST_URLS.includes(message.url)) {
     // Adblock probe repeated here when the page's CSP blocked it in the content script.
-    // No referrer or credentials: the ad network learns nothing about the user.
-    fetch(message.url, {
-      mode: "no-cors",
-      referrerPolicy: "no-referrer",
-      credentials: "omit",
-      cache: "no-store",
-    }).then(
-      () => sendResponse({ blocked: false }),
-      () => sendResponse({ blocked: true })
-    );
+    probeAdblockUrl(message.url).then((result) => {
+      sendResponse(result);
+    });
     return true;
   }
 });

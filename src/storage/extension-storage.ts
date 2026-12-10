@@ -2,7 +2,7 @@
  * Extension storage adapter using browser.storage.local
  */
 
-import type { StorageAdapter } from "./types.js";
+import type { FeedCacheCommitResult, StorageAdapter } from "./types.js";
 import { LocalSessionStorage, getLocalSessionStorage } from "./local-session-storage.js";
 
 // Use browser API (Firefox) or chrome API (Chrome/Edge)
@@ -53,6 +53,38 @@ export class ExtensionStorage implements StorageAdapter {
       return;
     }
     await getBrowserAPI().storage.local.set(items);
+  }
+
+  async commitFeedCache(
+    expectedGeneration: number | null,
+    items: Record<string, unknown>,
+    removeKeys?: string[]
+  ): Promise<FeedCacheCommitResult> {
+    const response = (await getBrowserAPI().runtime.sendMessage({
+      type: "commitFeedCache",
+      expectedGeneration,
+      items,
+      removeKeys,
+    })) as { committed?: boolean; generation?: number; error?: string } | null;
+
+    if (!response || response.error) {
+      throw new Error(response?.error || "Feed cache commit failed");
+    }
+    return {
+      committed: response.committed === true,
+      generation: typeof response.generation === "number" ? response.generation : 0,
+    };
+  }
+
+  async clearFeedCache(_keys: string[]): Promise<number> {
+    const response = (await getBrowserAPI().runtime.sendMessage({
+      type: "clearFeedCache",
+    })) as { cleared?: boolean; generation?: number; error?: string } | null;
+
+    if (!response?.cleared) {
+      throw new Error(response?.error || "Feed cache clear failed");
+    }
+    return typeof response.generation === "number" ? response.generation : 0;
   }
 }
 

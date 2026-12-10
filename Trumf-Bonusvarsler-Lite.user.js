@@ -144,6 +144,68 @@
     }
     await Promise.all(entries.map(([key, value]) => storage.set(key, value)));
   }
+  var adapterFeedQueues = /* @__PURE__ */ new WeakMap();
+  function enqueueAdapterFeedOp(storage, op) {
+    const prev = adapterFeedQueues.get(storage) ?? Promise.resolve();
+    const next = prev.then(op, op);
+    adapterFeedQueues.set(
+      storage,
+      next.catch(() => {
+      })
+    );
+    return next;
+  }
+  function normalizeFeedGeneration(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+  }
+  async function storageCommitFeedCache(storage, generationKey, expectedGeneration, items, removeKeys) {
+    if (typeof storage.commitFeedCache === "function") {
+      return await storage.commitFeedCache(expectedGeneration, items, removeKeys);
+    }
+    return enqueueAdapterFeedOp(storage, async () => {
+      const rawGen = await storage.get(generationKey, 0);
+      const currentGen = normalizeFeedGeneration(rawGen);
+      if (expectedGeneration !== null && currentGen !== expectedGeneration) {
+        return { committed: false, generation: currentGen };
+      }
+      const nextGen = currentGen + 1;
+      await storageSetMany(storage, {
+        ...items,
+        [generationKey]: nextGen
+      });
+      if (removeKeys && removeKeys.length > 0) {
+        try {
+          await storage.remove(removeKeys);
+        } catch {
+        }
+      }
+      return { committed: true, generation: nextGen };
+    });
+  }
+  async function storageClearFeedCache(storage, generationKey, keys) {
+    if (typeof storage.clearFeedCache === "function") {
+      return await storage.clearFeedCache(keys);
+    }
+    return enqueueAdapterFeedOp(storage, async () => {
+      const rawGen = await storage.get(generationKey, 0);
+      const nextGen = normalizeFeedGeneration(rawGen) + 1;
+      if (supportsAtomicBatch(storage)) {
+        const invalidation = { [generationKey]: nextGen };
+        for (const key of keys) {
+          invalidation[key] = null;
+        }
+        await storageSetMany(storage, invalidation);
+        try {
+          await storage.remove(keys);
+        } catch {
+        }
+      } else {
+        await storage.remove(keys);
+        await storage.set(generationKey, nextGen);
+      }
+      return nextGen;
+    });
+  }
 
   // src/network/gm-fetch.ts
   function gmFetch(url, timeout = 1e4) {
@@ -197,11 +259,17 @@
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return this.fetchJSON(primaryUrl);
     }
-    async checkUrlBlocked(url) {
-      try {
-        await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer" });
+    async checkUrlBlocked(url, signal) {
+      if (signal?.aborted) {
         return false;
-      } catch {
+      }
+      try {
+        await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", signal });
+        return false;
+      } catch (err) {
+        if (signal?.aborted || typeof err === "object" && err !== null && "name" in err && err.name === "AbortError") {
+          return false;
+        }
         return true;
       }
     }
@@ -275,6 +343,8 @@
     hostIndex: "BonusVarsler_HostIndex_v1",
     hostBloom: "BonusVarsler_HostBloom_v1",
     feedBucketPrefix: "BonusVarsler_FeedBucket_",
+    feedEtag: "BonusVarsler_FeedEtag_v1",
+    feedGeneration: "BonusVarsler_FeedGen_v1",
     hiddenSites: "BonusVarsler_HiddenSites",
     blacklistedSites: "BonusVarsler_BlacklistedSites",
     theme: "BonusVarsler_Theme",
@@ -310,6 +380,15 @@
     { length: FEED_BUCKET_COUNT },
     (_, index) => getFeedBucketKey(index)
   );
+  var ALL_FEED_CACHE_KEYS = [
+    STORAGE_KEYS.feedData,
+    STORAGE_KEYS.feedTime,
+    STORAGE_KEYS.feedServices,
+    STORAGE_KEYS.hostIndex,
+    STORAGE_KEYS.hostBloom,
+    STORAGE_KEYS.feedEtag,
+    ...ALL_FEED_BUCKET_KEYS
+  ];
   var LEGACY_KEYS = {
     feedData_v3: "BonusVarsler_FeedData_v3",
     feedTime_v3: "BonusVarsler_FeedTime_v3",
@@ -564,13 +643,12 @@
           const legacyFeedTimeV4 = legacyData[LEGACY_KEYS.feedTime_v4] ?? null;
           const isLegacyUser = existingEnabledServices === null && (legacyFeedData !== null || legacyFeedTime !== null || legacyFeedDataV4 !== null || legacyFeedTimeV4 !== null);
           const isExistingUser = storedVersion !== null || existingEnabledServices !== null || isLegacyUser;
-          const keysToRemove = [
-            STORAGE_KEYS.feedData,
-            STORAGE_KEYS.feedTime,
-            STORAGE_KEYS.hostIndex,
-            STORAGE_KEYS.hostBloom,
-            STORAGE_KEYS.feedServices,
-            ...ALL_FEED_BUCKET_KEYS,
+          await storageClearFeedCache(
+            this.storage,
+            STORAGE_KEYS.feedGeneration,
+            [...ALL_FEED_CACHE_KEYS]
+          );
+          await this.storage.remove([
             LEGACY_KEYS.feedData_v3,
             LEGACY_KEYS.feedTime_v3,
             LEGACY_KEYS.hostIndex_v3,
@@ -578,8 +656,7 @@
             LEGACY_KEYS.feedTime_v4,
             LEGACY_KEYS.hostIndex_v4,
             STORAGE_KEYS.reminderShown
-          ];
-          await this.storage.remove(keysToRemove);
+          ]);
           const updates = {
             [STORAGE_KEYS.version]: CURRENT_VERSION
           };
@@ -1168,29 +1245,118 @@ ${hostList.join("\n")}
       return this.services;
     }
     /**
-     * Get cached feed from storage (supports both sharded buckets and legacy monolithic cache)
+     * Read a generation-consistent feed snapshot.
+     * Uses a single native batched read when getMany is available; falls back to a bounded
+     * generation seqlock (read generation before and after data, retry if it changed) for
+     * adapters whose reads are split across independent get() calls.
      */
-    async getCachedFeed() {
-      const storedTime = await this.storage.get(STORAGE_KEYS.feedTime, null);
-      if (typeof storedTime !== "number" || storedTime <= 0) {
-        return null;
+    async readConsistentSnapshot(keys) {
+      if (typeof this.storage.getMany === "function") {
+        const values = await this.storage.getMany([STORAGE_KEYS.feedGeneration, ...keys]);
+        return {
+          values,
+          generation: normalizeFeedGeneration(values[STORAGE_KEYS.feedGeneration])
+        };
       }
-      const elapsed = Date.now() - storedTime;
-      if (elapsed >= CONFIG.cacheDuration) {
-        return null;
+      const MAX_SNAPSHOT_RETRIES = 4;
+      let lastGen = 0;
+      for (let attempt = 0; attempt < MAX_SNAPSHOT_RETRIES; attempt++) {
+        const genBefore = normalizeFeedGeneration(
+          await this.storage.get(STORAGE_KEYS.feedGeneration, 0)
+        );
+        const values = await storageGetMany(this.storage, keys);
+        const genAfter = normalizeFeedGeneration(
+          await this.storage.get(STORAGE_KEYS.feedGeneration, 0)
+        );
+        if (genBefore === genAfter) {
+          return { values, generation: genBefore };
+        }
+        lastGen = genBefore;
       }
+      return { values: {}, generation: lastGen };
+    }
+    async readCachedFeedWithGeneration() {
       if (supportsAtomicBatch(this.storage)) {
-        const sharded = await storageGetMany(this.storage, [
+        const { values: snapshot, generation } = await this.readConsistentSnapshot([
+          STORAGE_KEYS.feedTime,
           STORAGE_KEYS.feedServices,
-          ...ALL_FEED_BUCKET_KEYS
+          ...ALL_FEED_BUCKET_KEYS,
+          STORAGE_KEYS.feedData
         ]);
-        const hasAllBuckets = ALL_FEED_BUCKET_KEYS.every((key) => isPlainObject(sharded[key]));
+        const storedTime2 = snapshot[STORAGE_KEYS.feedTime];
+        if (typeof storedTime2 !== "number" || storedTime2 <= 0 || Date.now() - storedTime2 >= CONFIG.cacheDuration) {
+          return { feed: null, generation };
+        }
+        const hasAllBuckets = ALL_FEED_BUCKET_KEYS.every((key) => isPlainObject(snapshot[key]));
         if (hasAllBuckets) {
           const merchants = {};
           for (const key of ALL_FEED_BUCKET_KEYS) {
-            Object.assign(merchants, sharded[key]);
+            Object.assign(merchants, snapshot[key]);
           }
-          const rawServices = sharded[STORAGE_KEYS.feedServices];
+          const rawServices = snapshot[STORAGE_KEYS.feedServices];
+          const services = isPlainObject(rawServices) ? rawServices : void 0;
+          if (services) {
+            this.services = mergeServices(services, SERVICES_FALLBACK);
+          }
+          return { feed: { services: services ?? {}, merchants }, generation };
+        }
+        const storedData2 = snapshot[STORAGE_KEYS.feedData];
+        if (isValidFeed(storedData2)) {
+          this.updateServicesFromFeed(storedData2);
+          return { feed: storedData2, generation };
+        }
+        return { feed: null, generation };
+      }
+      const storedTime = await this.storage.get(STORAGE_KEYS.feedTime, null);
+      if (typeof storedTime !== "number" || storedTime <= 0) {
+        return { feed: null, generation: 0 };
+      }
+      if (Date.now() - storedTime >= CONFIG.cacheDuration) {
+        return { feed: null, generation: 0 };
+      }
+      const storedData = await this.storage.get(STORAGE_KEYS.feedData, null);
+      if (isValidFeed(storedData)) {
+        this.updateServicesFromFeed(storedData);
+        return { feed: storedData, generation: 0 };
+      }
+      return { feed: null, generation: 0 };
+    }
+    /**
+     * Get cached feed from storage (supports both sharded buckets and legacy monolithic cache)
+     */
+    async getCachedFeed() {
+      const { feed } = await this.readCachedFeedWithGeneration();
+      return feed;
+    }
+    extractHostFeedFromBatch(values, isAtomic, bucketKeys) {
+      if (isAtomic && bucketKeys.every((key) => isPlainObject(values[key]))) {
+        const merchants = bucketKeys.length === 1 ? values[bucketKeys[0]] : Object.assign(
+          {},
+          ...bucketKeys.map((key) => values[key])
+        );
+        const rawServices = values[STORAGE_KEYS.feedServices];
+        const services = isPlainObject(rawServices) ? rawServices : void 0;
+        return { services: services ?? {}, merchants };
+      }
+      const storedData = values[STORAGE_KEYS.feedData];
+      if (isValidFeed(storedData)) {
+        return storedData;
+      }
+      return null;
+    }
+    async readCachedHostFeed(currentHost, preloaded) {
+      if (supportsAtomicBatch(this.storage)) {
+        const bucketKeys = getCandidateBucketKeys(currentHost, DOMAIN_ALIASES);
+        const neededKeys = [STORAGE_KEYS.feedServices, ...bucketKeys];
+        const hasNativeBatchRead = typeof this.storage.getMany === "function";
+        const missingKeys = hasNativeBatchRead && preloaded ? neededKeys.filter((key) => !(key in preloaded)) : neededKeys;
+        const source = missingKeys.length === 0 ? preloaded : (await this.readConsistentSnapshot(neededKeys)).values;
+        if (bucketKeys.every((key) => isPlainObject(source[key]))) {
+          const merchants = bucketKeys.length === 1 ? source[bucketKeys[0]] : Object.assign(
+            {},
+            ...bucketKeys.map((key) => source[key])
+          );
+          const rawServices = source[STORAGE_KEYS.feedServices];
           const services = isPlainObject(rawServices) ? rawServices : void 0;
           if (services) {
             this.services = mergeServices(services, SERVICES_FALLBACK);
@@ -1198,7 +1364,7 @@ ${hostList.join("\n")}
           return { services: services ?? {}, merchants };
         }
       }
-      const storedData = await this.storage.get(STORAGE_KEYS.feedData, null);
+      const storedData = preloaded && STORAGE_KEYS.feedData in preloaded ? preloaded[STORAGE_KEYS.feedData] : await this.storage.get(STORAGE_KEYS.feedData, null);
       if (isValidFeed(storedData)) {
         this.updateServicesFromFeed(storedData);
         return storedData;
@@ -1207,52 +1373,178 @@ ${hostList.join("\n")}
     }
     /**
      * Get only the relevant merchant bucket(s) for currentHost (from preloaded/sharded cache,
-     * legacy monolithic fallback, or a fresh network fetch).
+     * legacy monolithic fallback, or a fresh/conditional network fetch).
      */
     async getFeedForHost(currentHost, preloaded) {
-      const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await this.storage.get(STORAGE_KEYS.feedTime, null);
-      if (typeof storedTime === "number" && storedTime > 0) {
-        const elapsed = Date.now() - storedTime;
-        if (elapsed < CONFIG.cacheDuration) {
-          if (supportsAtomicBatch(this.storage)) {
-            const bucketKeys = getCandidateBucketKeys(currentHost, DOMAIN_ALIASES);
-            const neededKeys = [STORAGE_KEYS.feedServices, ...bucketKeys];
-            const missingKeys = preloaded ? neededKeys.filter((key) => !(key in preloaded)) : neededKeys;
-            const fetched = missingKeys.length > 0 ? await storageGetMany(this.storage, missingKeys) : {};
-            const read = (key) => preloaded && key in preloaded ? preloaded[key] : fetched[key];
-            if (bucketKeys.every((key) => isPlainObject(read(key)))) {
-              const merchants = bucketKeys.length === 1 ? read(bucketKeys[0]) : Object.assign(
-                {},
-                ...bucketKeys.map((key) => read(key))
-              );
-              const rawServices = read(STORAGE_KEYS.feedServices);
-              const services = isPlainObject(rawServices) ? rawServices : void 0;
-              if (services) {
-                this.services = mergeServices(services, SERVICES_FALLBACK);
-              }
-              return { services: services ?? {}, merchants };
-            }
-          }
-          const storedData = preloaded && STORAGE_KEYS.feedData in preloaded ? preloaded[STORAGE_KEYS.feedData] : await this.storage.get(STORAGE_KEYS.feedData, null);
-          if (isValidFeed(storedData)) {
-            this.updateServicesFromFeed(storedData);
-            return storedData;
+      const isAtomic = supportsAtomicBatch(this.storage);
+      const hasNativeBatchRead = typeof this.storage.getMany === "function";
+      if (!isAtomic || hasNativeBatchRead) {
+        const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await this.storage.get(STORAGE_KEYS.feedTime, null);
+        const hasStoredTime = typeof storedTime === "number" && storedTime > 0;
+        const isFresh = hasStoredTime && Date.now() - storedTime < CONFIG.cacheDuration;
+        if (isFresh) {
+          const cached = await this.readCachedHostFeed(currentHost, preloaded);
+          if (cached) {
+            return cached;
           }
         }
       }
+      const hasConditionalFetch = typeof this.fetcher.fetchFeedConditional === "function";
+      if (isAtomic || hasConditionalFetch) {
+        const bucketKeys = isAtomic ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
+        const dataKeys = isAtomic ? [STORAGE_KEYS.feedServices, ...bucketKeys] : [STORAGE_KEYS.feedData];
+        const snapshotKeys = isAtomic && !hasNativeBatchRead ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedEtag, ...dataKeys, STORAGE_KEYS.feedData] : [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedEtag, ...dataKeys];
+        const { values: snapshot, generation: capturedGeneration } = await this.readConsistentSnapshot(snapshotKeys);
+        const snapshotFeed = this.extractHostFeedFromBatch(snapshot, isAtomic, bucketKeys);
+        const latestTime = snapshot[STORAGE_KEYS.feedTime];
+        if (snapshotFeed && typeof latestTime === "number" && latestTime > 0 && Date.now() - latestTime < CONFIG.cacheDuration) {
+          this.updateServicesFromFeed(snapshotFeed);
+          return snapshotFeed;
+        }
+        if (hasConditionalFetch) {
+          let staleCached = null;
+          let storedEtag;
+          const rawEtag = snapshot[STORAGE_KEYS.feedEtag];
+          if (snapshotFeed && typeof rawEtag === "string" && rawEtag.trim().length > 0) {
+            staleCached = snapshotFeed;
+            storedEtag = rawEtag.trim();
+          }
+          const conditional = await this.fetcher.fetchFeedConditional(
+            CONFIG.feedUrl,
+            storedEtag,
+            capturedGeneration
+          );
+          if (conditional?.notModified && staleCached && storedEtag) {
+            const refreshItems = {
+              [STORAGE_KEYS.feedTime]: Date.now()
+            };
+            const responseEtag = typeof conditional.etag === "string" && conditional.etag.trim().length > 0 ? conditional.etag.trim() : null;
+            if (responseEtag && responseEtag !== storedEtag) {
+              refreshItems[STORAGE_KEYS.feedEtag] = responseEtag;
+            }
+            let committed = false;
+            try {
+              const commit = await storageCommitFeedCache(
+                this.storage,
+                STORAGE_KEYS.feedGeneration,
+                capturedGeneration,
+                refreshItems
+              );
+              committed = commit.committed;
+            } catch {
+              committed = true;
+            }
+            if (!committed) {
+              const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+              if (newer) {
+                return newer;
+              }
+            }
+            this.updateServicesFromFeed(staleCached);
+            return staleCached;
+          }
+          if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
+            return this.storeAndSliceFeed(
+              currentHost,
+              conditional.feed,
+              conditional.etag,
+              capturedGeneration,
+              isAtomic,
+              bucketKeys,
+              dataKeys
+            );
+          }
+          return null;
+        }
+        const feed2 = await this.fetcher.fetchFeed(
+          CONFIG.feedUrl,
+          void 0,
+          capturedGeneration
+        );
+        if (feed2 && isValidFeed(feed2)) {
+          return this.storeAndSliceFeed(
+            currentHost,
+            feed2,
+            null,
+            capturedGeneration,
+            isAtomic,
+            bucketKeys,
+            dataKeys
+          );
+        }
+        return null;
+      }
       const feed = await this.fetcher.fetchFeed(CONFIG.feedUrl);
       if (feed && isValidFeed(feed)) {
-        if (typeof this.storage.setMany === "function") {
-          const buckets = partitionMerchantsByBucket(feed.merchants);
-          await this.cacheShardedFeed(feed, buckets);
-          const bucketIndices = getCandidateBucketIndices(currentHost, DOMAIN_ALIASES);
-          const merchants = bucketIndices.length === 1 ? buckets[bucketIndices[0]] : Object.assign({}, ...bucketIndices.map((idx) => buckets[idx]));
-          return { services: feed.services, merchants };
-        }
         await this.cacheMonolithicFeed(feed);
         return feed;
       }
       return null;
+    }
+    async readFreshHostFeed(isAtomic, bucketKeys, dataKeys) {
+      const { values: current } = await this.readConsistentSnapshot([
+        STORAGE_KEYS.feedTime,
+        ...dataKeys
+      ]);
+      const currentTime = current[STORAGE_KEYS.feedTime];
+      if (typeof currentTime === "number" && currentTime > 0 && Date.now() - currentTime < CONFIG.cacheDuration) {
+        const newerFeed = this.extractHostFeedFromBatch(current, isAtomic, bucketKeys);
+        if (newerFeed) {
+          this.updateServicesFromFeed(newerFeed);
+          return newerFeed;
+        }
+      }
+      return null;
+    }
+    async storeAndSliceFeed(currentHost, feed, etag, expectedGeneration, isAtomic, bucketKeys, dataKeys) {
+      if (isAtomic) {
+        const buckets = partitionMerchantsByBucket(feed.merchants);
+        const committed2 = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
+        if (!committed2) {
+          const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+          if (newer) {
+            return newer;
+          }
+          this.updateServicesFromFeed(feed);
+        }
+        const bucketIndices = getCandidateBucketIndices(currentHost, DOMAIN_ALIASES);
+        const merchants = bucketIndices.length === 1 ? buckets[bucketIndices[0]] : Object.assign({}, ...bucketIndices.map((idx) => buckets[idx]));
+        return { services: feed.services, merchants };
+      }
+      const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
+      const hosts = feed.merchants ? Object.keys(feed.merchants) : [];
+      let committed = true;
+      try {
+        const result = await storageCommitFeedCache(
+          this.storage,
+          STORAGE_KEYS.feedGeneration,
+          expectedGeneration,
+          {
+            [STORAGE_KEYS.feedData]: feed,
+            [STORAGE_KEYS.feedTime]: Date.now(),
+            [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
+            [STORAGE_KEYS.feedEtag]: normalizedEtag
+          }
+        );
+        committed = result.committed;
+      } catch {
+        committed = true;
+      }
+      if (!committed) {
+        const newer = await this.readFreshHostFeed(false, [], dataKeys);
+        if (newer) {
+          return newer;
+        }
+      }
+      this.updateServicesFromFeed(feed);
+      return feed;
+    }
+    /**
+     * Clear all persisted feed cache keys through the same single writer used for commits,
+     * advancing the cache generation so in-flight refreshes cannot revive cleared data.
+     */
+    async clearCache() {
+      await storageClearFeedCache(this.storage, STORAGE_KEYS.feedGeneration, [...ALL_FEED_CACHE_KEYS]);
     }
     /**
      * Cache feed data to storage.
@@ -1261,37 +1553,45 @@ ${hostList.join("\n")}
      * interleaved refreshes cannot mix keys from different feed versions.
      */
     async cacheFeed(data) {
-      if (typeof this.storage.setMany === "function") {
+      if (supportsAtomicBatch(this.storage)) {
         const buckets = partitionMerchantsByBucket(data.merchants ?? {});
-        await this.cacheShardedFeed(data, buckets);
+        await this.commitShardedFeed(data, buckets, null, null);
       } else {
         await this.cacheMonolithicFeed(data);
       }
     }
-    async cacheShardedFeed(data, buckets) {
-      this.updateServicesFromFeed(data);
-      const setMany = this.storage.setMany?.bind(this.storage);
-      if (!setMany) {
+    async commitShardedFeed(data, buckets, etag = null, expectedGeneration = null) {
+      if (!supportsAtomicBatch(this.storage)) {
         await this.cacheMonolithicFeed(data);
-        return;
+        return true;
       }
       try {
         const hosts = data.merchants ? Object.keys(data.merchants) : [];
+        const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
         const items = {
           [STORAGE_KEYS.feedTime]: Date.now(),
           [STORAGE_KEYS.feedServices]: data.services ?? {},
           [STORAGE_KEYS.hostBloom]: buildHostBloom(hosts),
-          [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts)
+          [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
+          [STORAGE_KEYS.feedEtag]: normalizedEtag
         };
         for (let i = 0; i < FEED_BUCKET_COUNT; i++) {
           items[getFeedBucketKey(i)] = buckets[i];
         }
-        await setMany(items);
-        try {
-          await this.storage.remove([STORAGE_KEYS.feedData]);
-        } catch {
+        const result = await storageCommitFeedCache(
+          this.storage,
+          STORAGE_KEYS.feedGeneration,
+          expectedGeneration,
+          items,
+          [STORAGE_KEYS.feedData]
+        );
+        if (result.committed) {
+          this.updateServicesFromFeed(data);
         }
+        return result.committed;
       } catch {
+        this.updateServicesFromFeed(data);
+        return true;
       }
     }
     async cacheMonolithicFeed(data) {
@@ -1320,13 +1620,30 @@ ${hostList.join("\n")}
      * Get full feed (from cache or fetch) without pinning it in memory long-term
      */
     async getFeed() {
-      const cached = await this.getCachedFeed();
+      const { feed: cached, generation: capturedGeneration } = await this.readCachedFeedWithGeneration();
       if (cached) {
         return cached;
       }
-      const feed = await this.fetcher.fetchFeed(CONFIG.feedUrl);
+      const isAtomic = supportsAtomicBatch(this.storage);
+      const feed = await this.fetcher.fetchFeed(
+        CONFIG.feedUrl,
+        void 0,
+        isAtomic ? capturedGeneration : void 0
+      );
       if (feed && isValidFeed(feed)) {
-        await this.cacheFeed(feed);
+        if (isAtomic) {
+          const buckets = partitionMerchantsByBucket(feed.merchants ?? {});
+          const committed = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
+          if (!committed) {
+            const newer = await this.getCachedFeed();
+            if (newer) {
+              return newer;
+            }
+            this.updateServicesFromFeed(feed);
+          }
+        } else {
+          await this.cacheMonolithicFeed(feed);
+        }
         return feed;
       }
       return null;
@@ -1564,7 +1881,8 @@ ${hostList.join("\n")}
     const { storage, fetcher, i18n } = adapters;
     const settings = new Settings(storage, currentHost);
     const useShardedCache = supportsAtomicBatch(storage);
-    const candidateBucketKeys = useShardedCache ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
+    const canPreloadShardedFeed = useShardedCache && typeof storage.getMany === "function";
+    const candidateBucketKeys = canPreloadShardedFeed ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
     let preloaded;
     if (prefetched && STORAGE_KEYS.version in prefetched) {
       if (prefetched[STORAGE_KEYS.version] !== CURRENT_VERSION) {
@@ -1578,7 +1896,7 @@ ${hostList.join("\n")}
           }
         }
         if (hostMightMatch) {
-          const feedKeys = useShardedCache ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys] : [STORAGE_KEYS.feedTime];
+          const feedKeys = canPreloadShardedFeed ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys] : useShardedCache ? [] : [STORAGE_KEYS.feedTime];
           for (const key of feedKeys) {
             if (!(key in prefetched)) {
               keysToFetch.push(key);
@@ -1594,14 +1912,14 @@ ${hostList.join("\n")}
       }
     } else {
       const base = prefetched ?? {};
-      const desiredKeys = useShardedCache ? [
+      const desiredKeys = canPreloadShardedFeed ? [
         STORAGE_KEYS.version,
         ...SETTINGS_STORAGE_KEYS,
         STORAGE_KEYS.hostBloom,
         STORAGE_KEYS.feedTime,
         STORAGE_KEYS.feedServices,
         ...candidateBucketKeys
-      ] : [
+      ] : useShardedCache ? [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostBloom] : [
         STORAGE_KEYS.version,
         ...SETTINGS_STORAGE_KEYS,
         STORAGE_KEYS.hostIndex,
@@ -1944,11 +2262,11 @@ ${hostList.join("\n")}
 
   // src/core/adblock-detection.ts
   var CSP_VIOLATION_GRACE_MS = 50;
-  function settled(probe, timeoutMs) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(false), timeoutMs);
-      probe.then(resolve, () => resolve(false)).finally(() => clearTimeout(timer));
-    });
+  var BANNER_CHECK_TIMEOUT_MS = 100;
+  var BANNER_INITIAL_FALLBACK_MS = 16;
+  var BANNER_RAF_CAP_MS = 25;
+  function nowMs() {
+    return typeof performance !== "undefined" ? performance.now() : Date.now();
   }
   function originOf(url) {
     try {
@@ -1957,7 +2275,125 @@ ${hostList.join("\n")}
       return null;
     }
   }
-  async function checkAdUrlsBlocked(fetcher, violationTarget = document, timeoutMs = CONFIG.adblockTimeout) {
+  function safeProbe(fn) {
+    try {
+      return fn();
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+  function waitMs(ms, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve(false);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(true);
+      }, ms);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  function waitAnimationFrame(signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    if (typeof requestAnimationFrame !== "function") {
+      return waitMs(BANNER_INITIAL_FALLBACK_MS, signal);
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      let rafId = 0;
+      const finish = (completed) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(rafId);
+        }
+        signal?.removeEventListener("abort", onAbort);
+        resolve(completed);
+      };
+      const onAbort = () => finish(false);
+      const timer = setTimeout(() => finish(true), BANNER_RAF_CAP_MS);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      rafId = requestAnimationFrame(() => finish(true));
+    });
+  }
+  function settled(probe, timeoutMs, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(value);
+      };
+      const onAbort = () => finish(false);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      probe.then(
+        (blocked) => finish(signal?.aborted ? false : blocked),
+        () => finish(false)
+      );
+    });
+  }
+  function raceAnyTrue(tasks, parentSignal) {
+    if (tasks.length === 0 || parentSignal?.aborted) {
+      return Promise.resolve(false);
+    }
+    const controller = new AbortController();
+    return new Promise((resolve) => {
+      let remaining = tasks.length;
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        parentSignal?.removeEventListener("abort", onParentAbort);
+        controller.abort();
+        resolve(value);
+      };
+      const onParentAbort = () => finish(false);
+      parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+      for (const task of tasks) {
+        if (done) break;
+        let promise;
+        try {
+          promise = task(controller.signal);
+        } catch {
+          remaining -= 1;
+          if (remaining === 0) {
+            finish(false);
+          }
+          continue;
+        }
+        promise.then(
+          (result) => {
+            if (done) return;
+            if (result && !parentSignal?.aborted) {
+              finish(true);
+              return;
+            }
+            remaining -= 1;
+            if (remaining === 0) {
+              finish(false);
+            }
+          },
+          () => {
+            if (done) return;
+            remaining -= 1;
+            if (remaining === 0) {
+              finish(false);
+            }
+          }
+        );
+      }
+    });
+  }
+  async function checkAdUrlsBlocked(fetcher, violationTarget = document, timeoutMs = CONFIG.adblockTimeout, signal) {
+    if (signal?.aborted) return false;
     const cspBlockedOrigins = /* @__PURE__ */ new Set();
     const onViolation = (event) => {
       const violation = event;
@@ -1965,29 +2401,60 @@ ${hostList.join("\n")}
       if (violation.disposition === "enforce" && origin) cspBlockedOrigins.add(origin);
     };
     violationTarget.addEventListener("securitypolicyviolation", onViolation);
-    let failed;
+    const probeOutside = fetcher.checkUrlBlockedOutsidePage?.bind(fetcher);
     try {
-      const results = await Promise.all(
-        AD_TEST_URLS.map(async (url) => ({
-          url,
-          blocked: await settled(fetcher.checkUrlBlocked(url), timeoutMs)
-        }))
+      return await raceAnyTrue(
+        AD_TEST_URLS.map((url) => async (probeSignal) => {
+          const blocked = await settled(
+            safeProbe(() => fetcher.checkUrlBlocked(url, probeSignal)),
+            timeoutMs,
+            probeSignal
+          );
+          if (!blocked || probeSignal.aborted) {
+            return false;
+          }
+          const origin = originOf(url);
+          let blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
+          if (!blockedByCsp) {
+            const waited = await waitMs(CSP_VIOLATION_GRACE_MS, probeSignal);
+            if (!waited || probeSignal.aborted) {
+              return false;
+            }
+            blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
+          }
+          if (blockedByCsp) {
+            if (!probeOutside || probeSignal.aborted) {
+              return false;
+            }
+            return settled(
+              safeProbe(() => probeOutside(url, probeSignal)),
+              timeoutMs,
+              probeSignal
+            );
+          }
+          return true;
+        }),
+        signal
       );
-      failed = results.filter((result) => result.blocked).map((result) => result.url);
-      if (failed.length === 0) return false;
-      await new Promise((resolve) => setTimeout(resolve, CSP_VIOLATION_GRACE_MS));
     } finally {
       violationTarget.removeEventListener("securitypolicyviolation", onViolation);
     }
-    if (failed.some((url) => !cspBlockedOrigins.has(new URL(url).origin))) return true;
-    const probeOutside = fetcher.checkUrlBlockedOutsidePage?.bind(fetcher);
-    if (!probeOutside) return false;
-    const outside = await Promise.all(failed.map((url) => settled(probeOutside(url), timeoutMs)));
-    return outside.some((blocked) => blocked);
   }
-  async function checkBannerIds() {
+  function hasLayout(element) {
+    return element.isConnected && element.offsetHeight > 0 && element.offsetParent !== null;
+  }
+  function isAnyBaitHidden(baits) {
+    return baits.some((bait) => !hasLayout(bait));
+  }
+  async function checkBannerIds(signal) {
+    if (signal?.aborted || typeof document === "undefined" || !document.body) {
+      return false;
+    }
     const container = document.createElement("div");
     container.style.cssText = "position:absolute;left:-9999px;top:-9999px;";
+    const control = document.createElement("div");
+    control.innerHTML = "&nbsp;";
+    container.appendChild(control);
     const baits = AD_BANNER_IDS.map((id) => {
       const div = document.createElement("div");
       div.id = id;
@@ -1995,17 +2462,43 @@ ${hostList.join("\n")}
       container.appendChild(div);
       return div;
     });
+    const startTime = nowMs();
     document.body.appendChild(container);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const blocked = baits.some(
-      (bait) => !bait.isConnected || bait.offsetHeight === 0 || bait.offsetParent === null
-    );
-    container.remove();
-    return blocked;
+    try {
+      const firstWait = await waitAnimationFrame(signal);
+      if (!firstWait || signal?.aborted) {
+        return false;
+      }
+      if (hasLayout(control) && isAnyBaitHidden(baits)) {
+        return true;
+      }
+      const elapsed = nowMs() - startTime;
+      const remainingMs = Math.max(
+        0,
+        Math.min(BANNER_CHECK_TIMEOUT_MS, BANNER_CHECK_TIMEOUT_MS - elapsed)
+      );
+      if (remainingMs > 0) {
+        const secondWait = await waitMs(remainingMs, signal);
+        if (!secondWait || signal?.aborted) {
+          return false;
+        }
+      }
+      return isAnyBaitHidden(baits);
+    } finally {
+      container.remove();
+    }
   }
-  async function detectAdblock(fetcher) {
-    const checks = await Promise.all([checkAdUrlsBlocked(fetcher), checkBannerIds()]);
-    return checks.some((blocked) => blocked);
+  async function detectAdblock(fetcher, signal) {
+    if (signal?.aborted) {
+      return false;
+    }
+    return raceAnyTrue(
+      [
+        (childSignal) => checkAdUrlsBlocked(fetcher, document, CONFIG.adblockTimeout, childSignal),
+        (childSignal) => checkBannerIds(childSignal)
+      ],
+      signal
+    );
   }
 
   // src/ui/utils/clickthrough.ts
@@ -2185,10 +2678,13 @@ ${hostList.join("\n")}
     }
     appendToBody(shadowHost);
     let draggableCleanup = null;
+    let adblockController = null;
     let isClosed = false;
     function closeNotification() {
       if (isClosed) return;
       isClosed = true;
+      adblockController?.abort();
+      adblockController = null;
       draggableCleanup?.();
       shadowHost.remove();
       document.removeEventListener("keydown", handleKeydown);
@@ -2252,6 +2748,12 @@ ${hostList.join("\n")}
       const originalHref = actionBtn.getAttribute("href") || "";
       const originalText = actionBtn.childNodes[0]?.textContent || "";
       let isChecking = false;
+      const startAdblockController = () => {
+        adblockController?.abort();
+        const controller = new AbortController();
+        adblockController = controller;
+        return controller;
+      };
       const handleRecheck = async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2261,9 +2763,10 @@ ${hostList.join("\n")}
           actionBtn.childNodes[0].textContent = i18n.getMessage("checkingAdblock");
         }
         recheckIcon.classList.add("spinning");
+        const controller = startAdblockController();
         try {
-          const isBlocked = await detectAdblock(fetcher);
-          if (isClosed) return;
+          const isBlocked = await detectAdblock(fetcher, controller.signal);
+          if (isClosed || controller.signal.aborted) return;
           if (isBlocked) {
             actionBtn.classList.add("adblock");
             if (actionBtn.childNodes[0]) {
@@ -2279,7 +2782,7 @@ ${hostList.join("\n")}
             restoreActionButtonHref(actionBtn, originalHref);
           }
         } catch {
-          if (isClosed) return;
+          if (isClosed || controller.signal.aborted) return;
           actionBtn.classList.remove("adblock");
           actionBtn.style.animation = "";
           if (actionBtn.childNodes[0]) {
@@ -2299,8 +2802,9 @@ ${hostList.join("\n")}
           handleRecheck(e);
         }
       });
-      detectAdblock(fetcher).then((isBlocked) => {
-        if (isClosed) return;
+      const initialController = startAdblockController();
+      detectAdblock(fetcher, initialController.signal).then((isBlocked) => {
+        if (isClosed || initialController.signal.aborted) return;
         if (isBlocked) {
           actionBtn.classList.add("adblock");
           if (actionBtn.childNodes[0]) {

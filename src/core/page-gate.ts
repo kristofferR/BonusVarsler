@@ -306,7 +306,9 @@ export async function prefetchStage2Data(
     STORAGE_KEYS.hostBloom in base
       ? mightContainHost(base[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES)
       : null;
-  if (bloomResult !== false) {
+  // Only preload sharded feed keys when the adapter has native atomic batched reads (getMany);
+  // split-read adapters defer to FeedManager's generation seqlock to avoid mixed-version reads.
+  if (bloomResult !== false && typeof storage.getMany === "function") {
     desiredKeys.push(STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys);
   }
 

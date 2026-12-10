@@ -13,6 +13,7 @@ import { SERVICES_FALLBACK } from "../src/config/services.ts";
 import {
   FeedManager,
   checkHostIndexValue,
+  partitionMerchantsByBucket,
   serializeHostIndex,
   type FeedData,
 } from "../src/core/feed.ts";
@@ -30,6 +31,7 @@ import { ExtensionI18n } from "../src/i18n/extension-i18n.ts";
 import { StaticI18n } from "../src/i18n/static-i18n.ts";
 import type { I18nAdapter } from "../src/i18n/types.ts";
 import { evaluatePageGate, initialize, isOnCashbackPage, type PlatformAdapters } from "../src/main.ts";
+import { prefetchStage2Data } from "../src/core/page-gate.ts";
 import type { FetchAdapter } from "../src/network/types.ts";
 import { ExtensionStorage } from "../src/storage/extension-storage.ts";
 import { GMStorage } from "../src/storage/gm-storage.ts";
@@ -409,6 +411,29 @@ describe("Bloom filter and 32-bucket sharding (real sitelist.json)", () => {
     expect(match!.merchant.name).toBe(REAL_FEED.merchants["www.komplett.no"]!.name);
   });
 
+  test("falls back cleanly to monolithic BonusVarsler_FeedData_v1 on setMany-only adapters without getMany", async () => {
+    const base = createInstrumentedStorage({
+      [STORAGE_KEYS.feedTime]: Date.now(),
+      [STORAGE_KEYS.feedData]: REAL_FEED,
+    });
+    const setManyOnlyAdapter: StorageAdapter = {
+      get: (k, d) => base.adapter.get(k, d),
+      set: (k, v) => base.adapter.set(k, v),
+      remove: (keys) => base.adapter.remove(keys),
+      setMany: (items) => base.adapter.setMany!(items),
+    };
+    const { fetcher, getFetchCount } = createMockFetcher(null);
+    const feedManager = new FeedManager(setManyOnlyAdapter, fetcher);
+
+    const feed = await feedManager.getFeedForHost("komplett.no");
+    expect(feed).not.toBeNull();
+    expect(getFetchCount()).toBe(0);
+
+    const match = findBestOffer(feed!, "komplett.no", ALL_SERVICE_IDS, feedManager.getServices());
+    expect(match).not.toBeNull();
+    expect(match!.merchant.name).toBe(REAL_FEED.merchants["www.komplett.no"]!.name);
+  });
+
   test("checkHostIndexValue handles compact string, legacy array, and rejects corrupt values", () => {
     const compact = serializeHostIndex(["www.hotels.com", "komplett.no", "www.bademiljo.no"]);
     expect(checkHostIndexValue(compact, "hotels.com", DOMAIN_ALIASES)).toBe(true);
@@ -719,13 +744,706 @@ describe("i18n placeholder safety and memoization", () => {
 });
 
 describe("options.js storage keys & batching hygiene", () => {
-  test("options.js storage keys stay in sync with constants.ts", () => {
+  test("options.js storage keys & single-writer clearCache stay in sync with constants.ts", () => {
     const optionsSource = fs.readFileSync(path.join(ROOT, "options.js"), "utf8");
     expect(optionsSource).toContain(STORAGE_KEYS.feedServices);
-    expect(optionsSource).toContain(STORAGE_KEYS.hostBloom);
-    expect(optionsSource).toContain(STORAGE_KEYS.feedBucketPrefix);
-    expect(optionsSource).toContain("browser.storage.local.remove([");
+    expect(optionsSource).toContain('type: "clearFeedCache"');
+    expect(optionsSource).not.toContain("browser.storage.local.remove([");
     expect(optionsSource).toContain("createDocumentFragment");
     expect(optionsSource).not.toContain("new RegExp");
+  });
+
+  test("conditional ETag 304 refreshes feedTime without rewriting 32 buckets, and skips If-None-Match when cache is missing", async () => {
+    const { adapter, store, stats, resetStats } = createInstrumentedStorage();
+    const sentEtags: Array<string | undefined> = [];
+    let returnNotModified = false;
+
+    const conditionalFetcher: FetchAdapter = {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return REAL_FEED as T;
+      },
+      async fetchFeedConditional<T>(_url: string, etag?: string) {
+        sentEtags.push(etag);
+        if (returnNotModified && etag) {
+          return { notModified: true, etag: '"etag-v1"' };
+        }
+        return { notModified: false, feed: REAL_FEED as T, etag: '"etag-v1"' };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    };
+
+    const feedManager = new FeedManager(adapter, conditionalFetcher);
+
+    // 1. Cold fetch: sends no ETag, persists shards + feedEtag
+    const initial = await feedManager.getFeedForHost("komplett.no");
+    expect(initial).not.toBeNull();
+    expect(sentEtags).toEqual([undefined]);
+    expect(store.get(STORAGE_KEYS.feedEtag)).toBe('"etag-v1"');
+
+    // 2. Expire feedTime and respond 304: reuses existing buckets, updates only feedTime/feedEtag
+    store.set(STORAGE_KEYS.feedTime, Date.now() - 49 * 60 * 60 * 1000);
+    returnNotModified = true;
+    resetStats();
+    const refreshed = await feedManager.getFeedForHost("komplett.no");
+    expect(refreshed).not.toBeNull();
+    expect(sentEtags).toEqual([undefined, '"etag-v1"']);
+    expect(stats.setManyCalls).toBe(1);
+    // Bucket keys were not rewritten — feedTime was refreshed to now
+    expect(Date.now() - (store.get(STORAGE_KEYS.feedTime) as number)).toBeLessThan(5000);
+    expect(findBestOffer(refreshed!, "komplett.no", ALL_SERVICE_IDS, feedManager.getServices())).not.toBeNull();
+
+    // 3. If cached buckets are missing despite a stored ETag, do NOT send If-None-Match
+    for (const key of ALL_FEED_BUCKET_KEYS) {
+      store.delete(key);
+    }
+    store.set(STORAGE_KEYS.feedTime, Date.now() - 49 * 60 * 60 * 1000);
+    const rebuilt = await feedManager.getFeedForHost("komplett.no");
+    expect(rebuilt).not.toBeNull();
+    expect(sentEtags[2]).toBeUndefined();
+  });
+
+  test("stale conditional refresh reads ETag and buckets atomically and never overwrites a newer validator on late 304", async () => {
+    const { adapter, store, stats, resetStats } = createInstrumentedStorage();
+    const bucketKey = getCandidateBucketKeys("komplett.no", DOMAIN_ALIASES)[0]!;
+
+    const v1Feed: FeedData = {
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: "Komplett V1",
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "1%" }],
+        },
+      },
+    };
+    const v2Feed: FeedData = {
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: "Komplett V2",
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "5%" }],
+        },
+      },
+    };
+
+    const staleTime = Date.now() - 49 * 60 * 60 * 1000;
+    const sentEtags: Array<string | undefined> = [];
+
+    // Seed storage with V2 (stale timestamp) while Tab A still holds stale preloaded V1 buckets
+    const v2Buckets = partitionMerchantsByBucket(v2Feed.merchants);
+    store.set(STORAGE_KEYS.feedTime, staleTime);
+    store.set(STORAGE_KEYS.feedEtag, '"etag-v2"');
+    store.set(STORAGE_KEYS.feedServices, v2Feed.services);
+    for (let i = 0; i < ALL_FEED_BUCKET_KEYS.length; i++) {
+      store.set(ALL_FEED_BUCKET_KEYS[i]!, v2Buckets[i]);
+    }
+
+    const v1Buckets = partitionMerchantsByBucket(v1Feed.merchants);
+    const stalePreloadedV1: Record<string, unknown> = {
+      [STORAGE_KEYS.feedTime]: staleTime,
+      [STORAGE_KEYS.feedServices]: v1Feed.services,
+      [bucketKey]: v1Buckets[bucketIndexForHost("komplett.no")],
+    };
+
+    const fetcher: FetchAdapter = {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v2Feed as T;
+      },
+      async fetchFeedConditional<T>(_url: string, etag?: string) {
+        sentEtags.push(etag);
+        return { notModified: true, etag: etag ?? null };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    };
+
+    const feedManager = new FeedManager(adapter, fetcher);
+    const matched = await feedManager.getFeedForHost("komplett.no", stalePreloadedV1);
+    // Must validate "etag-v2" against V2 buckets from the same atomic batch, NEVER stale V1 preloaded
+    expect(sentEtags).toEqual(['"etag-v2"']);
+    expect(matched?.merchants["komplett.no"]?.name).toBe("Komplett V2");
+
+    // Case 2: Late 304 for "etag-v1" after another tab installs V2 via FeedManager
+    const v1SeedManager = new FeedManager(adapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v1Feed as T;
+      },
+      async fetchFeedConditional<T>() {
+        return { notModified: false, feed: v1Feed as T, etag: '"etag-v1"' };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+    await v1SeedManager.clearCache();
+    await v1SeedManager.getFeedForHost("komplett.no");
+    store.set(STORAGE_KEYS.feedTime, staleTime);
+
+    let resolveLate304!: (val: { notModified: true; etag: string }) => void;
+    let markFetchStarted!: () => void;
+    const fetchStarted = new Promise<void>((resolve) => {
+      markFetchStarted = resolve;
+    });
+    const racingFetcher: FetchAdapter = {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v1Feed as T;
+      },
+      fetchFeedConditional<T>() {
+        markFetchStarted();
+        return new Promise((resolve) => {
+          resolveLate304 = resolve as (val: { notModified: true; etag: string }) => void;
+        });
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    };
+
+    const racingManager = new FeedManager(adapter, racingFetcher);
+    const inFlight = racingManager.getFeedForHost("komplett.no");
+    await fetchStarted;
+
+    // Another tab finishes a full V2 refresh while Tab A's 304 for V1 is still in flight
+    const v2InstallManager = new FeedManager(adapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v2Feed as T;
+      },
+      async fetchFeedConditional<T>() {
+        return { notModified: false, feed: v2Feed as T, etag: '"etag-v2"' };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+    await v2InstallManager.getFeedForHost("komplett.no");
+    const newerTime = store.get(STORAGE_KEYS.feedTime) as number;
+
+    resetStats();
+    resolveLate304({ notModified: true, etag: 'W/"etag-v1"' });
+    const resultAfterRace = await inFlight;
+
+    // Must NOT overwrite "etag-v2" or newer feedTime, and returns the newer V2 data
+    expect(stats.setManyCalls).toBe(0);
+    expect(store.get(STORAGE_KEYS.feedEtag)).toBe('"etag-v2"');
+    expect(store.get(STORAGE_KEYS.feedTime)).toBe(newerTime);
+    expect(resultAfterRace?.merchants["komplett.no"]?.name).toBe("Komplett V2");
+  });
+
+  test("single-writer serialization prevents post-check 304 interleavings with clearCache/V3 and rejects late 200 after V3", async () => {
+    const base = createInstrumentedStorage();
+    let pauseNextSetMany = false;
+    let markSetManyPaused!: () => void;
+    let setManyPaused = new Promise<void>((resolve) => {
+      markSetManyPaused = resolve;
+    });
+    let releaseSetMany!: () => void;
+
+    const pausableAdapter: StorageAdapter = {
+      get: (k, d) => base.adapter.get(k, d),
+      set: (k, v) => base.adapter.set(k, v),
+      remove: (keys) => base.adapter.remove(keys),
+      getMany: (keys) => base.adapter.getMany!(keys),
+      async setMany(items) {
+        if (pauseNextSetMany) {
+          pauseNextSetMany = false;
+          markSetManyPaused();
+          await new Promise<void>((resolve) => {
+            releaseSetMany = resolve;
+          });
+        }
+        return base.adapter.setMany!(items);
+      },
+    };
+
+    const makeFeed = (label: string): FeedData => ({
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: `Komplett ${label}`,
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "5%" }],
+        },
+      },
+    });
+    const v1Feed = makeFeed("V1");
+    const v2Feed = makeFeed("V2");
+    const v3Feed = makeFeed("V3");
+    const staleTime = Date.now() - 49 * 60 * 60 * 1000;
+    const bucketKey = getCandidateBucketKeys("komplett.no", DOMAIN_ALIASES)[0]!;
+
+    const makeFetcher = (
+      handler: (etag?: string) => Promise<{ notModified: true; etag: string | null } | { notModified: false; feed: FeedData; etag: string | null }>
+    ): FetchAdapter => ({
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v1Feed as T;
+      },
+      async fetchFeedConditional<T>(_url: string, etag?: string) {
+        return (await handler(etag)) as never;
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+
+    // 1. Post-check interleaving: pause 304 commit right AFTER its generation check (inside setMany),
+    //    then call clearCache() concurrently. Clear must wait and leave no fresh timestamp or buckets.
+    const seedMgr = new FeedManager(
+      pausableAdapter,
+      makeFetcher(async () => ({ notModified: false, feed: v1Feed, etag: '"etag-v1"' }))
+    );
+    await seedMgr.getFeedForHost("komplett.no");
+    base.store.set(STORAGE_KEYS.feedTime, staleTime);
+
+    pauseNextSetMany = true;
+    const refresh304Mgr = new FeedManager(
+      pausableAdapter,
+      makeFetcher(async () => ({ notModified: true, etag: 'W/"etag-v1"' }))
+    );
+    const pending304Clear = refresh304Mgr.getFeedForHost("komplett.no");
+    await setManyPaused;
+
+    const pendingClear = refresh304Mgr.clearCache();
+    releaseSetMany();
+    await Promise.all([pending304Clear, pendingClear]);
+
+    expect(base.store.get(STORAGE_KEYS.feedTime)).toBeUndefined();
+    expect(base.store.get(STORAGE_KEYS.feedEtag)).toBeUndefined();
+    expect(base.store.get(bucketKey)).toBeUndefined();
+
+    // 2. Post-check interleaving: pause 304 commit (carrying new validator W/"etag-v1") AFTER check,
+    //    then install V3 concurrently. V1's validator must never attach to V3's buckets.
+    await seedMgr.getFeedForHost("komplett.no");
+    base.store.set(STORAGE_KEYS.feedTime, staleTime);
+
+    setManyPaused = new Promise<void>((resolve) => {
+      markSetManyPaused = resolve;
+    });
+    pauseNextSetMany = true;
+    const pending304VsV3 = refresh304Mgr.getFeedForHost("komplett.no");
+    await setManyPaused;
+
+    const pendingV3Install = seedMgr.cacheFeed(v3Feed);
+    releaseSetMany();
+    await Promise.all([pending304VsV3, pendingV3Install]);
+
+    expect(base.store.get(STORAGE_KEYS.feedEtag)).toBeNull();
+    expect(
+      (base.store.get(bucketKey) as Record<string, { name: string }>)["komplett.no"]?.name
+    ).toBe("Komplett V3");
+
+    // 3. S6: Late 200 (V2) arrives after V3 was installed while V2 was in flight.
+    //    V2 must NOT overwrite V3's buckets, V3's ETag, or V3's 48-hour timestamp.
+    await seedMgr.clearCache();
+    await seedMgr.getFeedForHost("komplett.no");
+    base.store.set(STORAGE_KEYS.feedTime, staleTime);
+
+    let markV2Started!: () => void;
+    const v2Started = new Promise<void>((resolve) => {
+      markV2Started = resolve;
+    });
+    let resolveV2!: (res: { notModified: false; feed: FeedData; etag: string }) => void;
+
+    const v2Mgr = new FeedManager(
+      pausableAdapter,
+      makeFetcher(() => {
+        markV2Started();
+        return new Promise((resolve) => {
+          resolveV2 = resolve;
+        });
+      })
+    );
+    const v3Mgr = new FeedManager(
+      pausableAdapter,
+      makeFetcher(async () => ({ notModified: false, feed: v3Feed, etag: '"etag-v3"' }))
+    );
+
+    const v2InFlight = v2Mgr.getFeedForHost("komplett.no");
+    await v2Started;
+
+    // V3 installs first while V2's 200 request is still in flight
+    await v3Mgr.getFeedForHost("komplett.no");
+    const v3Time = base.store.get(STORAGE_KEYS.feedTime) as number;
+    expect(base.store.get(STORAGE_KEYS.feedEtag)).toBe('"etag-v3"');
+
+    // Now V2's late 200 arrives
+    base.resetStats();
+    resolveV2({ notModified: false, feed: v2Feed, etag: '"etag-v2"' });
+    const v2CallerResult = await v2InFlight;
+
+    expect(base.stats.setManyCalls).toBe(0);
+    expect(base.store.get(STORAGE_KEYS.feedEtag)).toBe('"etag-v3"');
+    expect(base.store.get(STORAGE_KEYS.feedTime)).toBe(v3Time);
+    expect(
+      (base.store.get(bucketKey) as Record<string, { name: string }>)["komplett.no"]?.name
+    ).toBe("Komplett V3");
+    expect(v2CallerResult?.merchants["komplett.no"]?.name).toBe("Komplett V3");
+
+    // 4. S8: getFeed() reads freshness, data, and generation in one atomic batch and passes
+    //    its captured generation to fetchFeed, so a concurrent V3 install is never overwritten.
+    await seedMgr.clearCache();
+    const seenGenerations: Array<number | undefined> = [];
+    let markGetFeedStarted!: () => void;
+    const getFeedStarted = new Promise<void>((resolve) => {
+      markGetFeedStarted = resolve;
+    });
+    let resolveGetFeed!: (feed: FeedData) => void;
+
+    const getFeedMgr = new FeedManager(pausableAdapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      fetchFeed<T>(_url: string, _fallback?: string, generation?: number) {
+        seenGenerations.push(generation);
+        markGetFeedStarted();
+        return new Promise<T | null>((resolve) => {
+          resolveGetFeed = resolve as (feed: FeedData) => void;
+        });
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+
+    const expectedGenBeforeFetch = base.store.get(STORAGE_KEYS.feedGeneration) as number;
+    const pendingGetFeed = getFeedMgr.getFeed();
+    await getFeedStarted;
+    expect(seenGenerations).toEqual([expectedGenBeforeFetch]);
+
+    // Install V3 while getFeed()'s V2 fetch is in flight
+    await v3Mgr.getFeedForHost("komplett.no");
+    const v3Timestamp = base.store.get(STORAGE_KEYS.feedTime) as number;
+
+    base.resetStats();
+    resolveGetFeed(v2Feed);
+    const getFeedResult = await pendingGetFeed;
+
+    expect(base.stats.setManyCalls).toBe(0);
+    expect(base.store.get(STORAGE_KEYS.feedTime)).toBe(v3Timestamp);
+    expect(getFeedResult?.merchants["komplett.no"]?.name).toBe("Komplett V3");
+  });
+
+  test("ExtensionStorage.clearFeedCache propagates worker failure instead of unqueued removal", async () => {
+    const originalBrowser = (globalThis as { browser?: unknown }).browser;
+    let removeCalled = false;
+    (globalThis as { browser?: unknown }).browser = {
+      storage: {
+        local: {
+          async get() {
+            return {};
+          },
+          async set() {},
+          async remove() {
+            removeCalled = true;
+          },
+        },
+      },
+      runtime: {
+        async sendMessage() {
+          return { cleared: false, error: "storage_error" };
+        },
+      },
+    };
+
+    try {
+      const storage = new ExtensionStorage();
+      await expect(storage.clearFeedCache([STORAGE_KEYS.feedTime])).rejects.toThrow(
+        "storage_error"
+      );
+      expect(removeCalled).toBe(false);
+    } finally {
+      if (originalBrowser === undefined) {
+        delete (globalThis as { browser?: unknown }).browser;
+      } else {
+        (globalThis as { browser?: unknown }).browser = originalBrowser;
+      }
+    }
+  });
+
+  test("setMany-only adapters without getMany retry split snapshots when generation changes mid-read", async () => {
+    const base = createInstrumentedStorage();
+    const v2Feed: FeedData = {
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: "Komplett V2",
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "2%" }],
+        },
+      },
+    };
+    const v3Feed: FeedData = {
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: "Komplett V3",
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "8%" }],
+        },
+      },
+    };
+
+    let triggerV3DuringSplitRead = true;
+    let v3Installed!: Promise<unknown>;
+
+    // Adapter has atomic setMany, but NO getMany (forces split get() reads)
+    const setManyOnlyAdapter: StorageAdapter = {
+      async get<T>(key: string, defaultValue: T): Promise<T> {
+        const result = await base.adapter.get(key, defaultValue);
+        // Simulate V3 installing right after an empty-cache getFeed() read feedTime (miss)
+        // and before it finishes reading the rest of the split snapshot
+        if (triggerV3DuringSplitRead && key === STORAGE_KEYS.feedTime) {
+          triggerV3DuringSplitRead = false;
+          v3Installed = v3Manager.getFeedForHost("komplett.no");
+          await v3Installed;
+        }
+        return result;
+      },
+      set: (k, v) => base.adapter.set(k, v),
+      remove: (keys) => base.adapter.remove(keys),
+      setMany: (items) => base.adapter.setMany!(items),
+    };
+
+    const v3Manager = new FeedManager(setManyOnlyAdapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v3Feed as T;
+      },
+      async fetchFeedConditional<T>() {
+        return { notModified: false, feed: v3Feed as T, etag: '"etag-v3"' };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+
+    let v2FetchCalls = 0;
+    const getFeedManager = new FeedManager(setManyOnlyAdapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        v2FetchCalls++;
+        return v2Feed as T;
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+
+    // Empty cache: getFeed() starts at gen 0, V3 installs mid-read (gen -> 1).
+    // Seqlock detects genBefore (0) !== genAfter (1), retries, and sees fresh V3 without fetching V2.
+    const result = await getFeedManager.getFeed();
+    await v3Installed;
+
+    expect(v2FetchCalls).toBe(0);
+    expect(result?.merchants["komplett.no"]?.name).toBe("Komplett V3");
+    expect(base.store.get(STORAGE_KEYS.feedEtag)).toBe('"etag-v3"');
+    const bucketKey = getCandidateBucketKeys("komplett.no", DOMAIN_ALIASES)[0]!;
+    expect(
+      (base.store.get(bucketKey) as Record<string, { name: string }>)["komplett.no"]?.name
+    ).toBe("Komplett V3");
+  });
+
+  test("post-conflict readFreshHostFeed retries split reads instead of mixing V3 services with V4 merchants", async () => {
+    const base = createInstrumentedStorage();
+    const makeVersionedFeed = (ver: string): FeedData => ({
+      services: { trumf: { id: "trumf", name: `Trumf ${ver}` } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: `Komplett ${ver}`,
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "5%" }],
+        },
+      },
+    });
+
+    const v2Feed = makeVersionedFeed("V2");
+    const v3Feed = makeVersionedFeed("V3");
+    const v4Feed = makeVersionedFeed("V4");
+    let triggerV4DuringRecovery = false;
+    let v4Installed: Promise<unknown> | null = null;
+
+    // Adapter has atomic setMany, but NO getMany (split reads)
+    const setManyOnlyAdapter: StorageAdapter = {
+      async get<T>(key: string, defaultValue: T): Promise<T> {
+        const result = await base.adapter.get(key, defaultValue);
+        // Install V4 right between reading V3's feedServices and reading the merchant bucket
+        if (triggerV4DuringRecovery && key === STORAGE_KEYS.feedServices) {
+          triggerV4DuringRecovery = false;
+          v4Installed = v4Manager.cacheFeed(v4Feed);
+          await v4Installed;
+        }
+        return result;
+      },
+      set: (k, v) => base.adapter.set(k, v),
+      remove: (keys) => base.adapter.remove(keys),
+      setMany: (items) => base.adapter.setMany!(items),
+    };
+
+    const v3Manager = new FeedManager(setManyOnlyAdapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v3Feed as T;
+      },
+      async fetchFeedConditional<T>() {
+        return { notModified: false, feed: v3Feed as T, etag: '"etag-v3"' };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+    const v4Manager = new FeedManager(setManyOnlyAdapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v4Feed as T;
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+
+    let markV2Started!: () => void;
+    const v2Started = new Promise<void>((resolve) => {
+      markV2Started = resolve;
+    });
+    let resolveV2!: (res: { notModified: false; feed: FeedData; etag: string }) => void;
+
+    const v2Manager = new FeedManager(setManyOnlyAdapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v2Feed as T;
+      },
+      fetchFeedConditional<T>() {
+        markV2Started();
+        return new Promise((resolve) => {
+          resolveV2 = resolve as (res: { notModified: false; feed: FeedData; etag: string }) => void;
+        });
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+
+    // 1. Start V2 fetch on empty cache (gen 0)
+    const v2InFlight = v2Manager.getFeedForHost("komplett.no");
+    await v2Started;
+
+    // 2. Install V3 while V2 is in flight (gen 0 -> 1)
+    await v3Manager.getFeedForHost("komplett.no");
+
+    // 3. Arm V4 install between V3 feedServices read and bucket read during post-conflict recovery
+    triggerV4DuringRecovery = true;
+    resolveV2({ notModified: false, feed: v2Feed, etag: '"etag-v2"' });
+    const recovered = await v2InFlight;
+    await v4Installed;
+
+    // Caller must receive a coherent V4 feed (V4 services + V4 merchant), never V3 services + V4 merchant
+    expect(recovered?.merchants["komplett.no"]?.name).toBe("Komplett V4");
+    expect(recovered?.services?.trumf?.name).toBe("Trumf V4");
+    expect(v2Manager.getServices().trumf?.name).toBe("Trumf V4");
+  });
+
+  test("warm Stage-2 prefetch on a setMany-only adapter never returns mixed V3 services + V4 merchant", async () => {
+    const base = createInstrumentedStorage();
+    const makeVersionedFeed = (ver: string): FeedData => ({
+      services: { trumf: { id: "trumf", name: `Trumf ${ver}` } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: `Komplett ${ver}`,
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "5%" }],
+        },
+      },
+    });
+
+    const v3Feed = makeVersionedFeed("V3");
+    const v4Feed = makeVersionedFeed("V4");
+    let triggerV4BetweenReads = false;
+    let v4Installed: Promise<unknown> | null = null;
+
+    // Adapter has atomic setMany, but NO getMany (split reads)
+    const setManyOnlyAdapter: StorageAdapter = {
+      async get<T>(key: string, defaultValue: T): Promise<T> {
+        const result = await base.adapter.get(key, defaultValue);
+        if (triggerV4BetweenReads && key === STORAGE_KEYS.feedServices) {
+          triggerV4BetweenReads = false;
+          v4Installed = writerManager.cacheFeed(v4Feed);
+          await v4Installed;
+        }
+        return result;
+      },
+      set: (k, v) => base.adapter.set(k, v),
+      remove: (keys) => base.adapter.remove(keys),
+      setMany: (items) => base.adapter.setMany!(items),
+    };
+
+    const dummyFetcher: FetchAdapter = {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return null as T | null;
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    };
+
+    const writerManager = new FeedManager(setManyOnlyAdapter, dummyFetcher);
+    await writerManager.cacheFeed(v3Feed);
+
+    // Start from Stage 2 prefetch on a warm cache, then install V4 right after feedServices is read
+    triggerV4BetweenReads = true;
+    const preloaded = await prefetchStage2Data(setManyOnlyAdapter, "komplett.no");
+    const readerManager = new FeedManager(setManyOnlyAdapter, dummyFetcher);
+    const warmResult = await readerManager.getFeedForHost("komplett.no", preloaded);
+    await v4Installed;
+
+    expect(warmResult?.merchants["komplett.no"]?.name).toBe("Komplett V4");
+    expect(warmResult?.services?.trumf?.name).toBe("Trumf V4");
+    expect(readerManager.getServices().trumf?.name).toBe("Trumf V4");
+
+    // Even if a caller passes a manually torn preload directly to getFeedForHost on a
+    // split-read adapter, FeedManager must ignore it and read a coherent snapshot.
+    const bucketKey = getCandidateBucketKeys("komplett.no", DOMAIN_ALIASES)[0]!;
+    const tornPreload: Record<string, unknown> = {
+      [STORAGE_KEYS.feedTime]: Date.now(),
+      [STORAGE_KEYS.feedServices]: v3Feed.services,
+      [bucketKey]: base.store.get(bucketKey),
+    };
+    const reader2 = new FeedManager(setManyOnlyAdapter, dummyFetcher);
+    const coherent = await reader2.getFeedForHost("komplett.no", tornPreload);
+    expect(coherent?.merchants["komplett.no"]?.name).toBe("Komplett V4");
+    expect(coherent?.services?.trumf?.name).toBe("Trumf V4");
   });
 });

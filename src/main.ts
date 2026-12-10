@@ -73,7 +73,8 @@ export async function initialize(
 
   const settings = new Settings(storage, currentHost);
   const useShardedCache = supportsAtomicBatch(storage);
-  const candidateBucketKeys = useShardedCache
+  const canPreloadShardedFeed = useShardedCache && typeof storage.getMany === "function";
+  const candidateBucketKeys = canPreloadShardedFeed
     ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES)
     : [];
   let preloaded: Record<string, unknown> | undefined;
@@ -94,9 +95,11 @@ export async function initialize(
         }
       }
       if (hostMightMatch) {
-        const feedKeys = useShardedCache
+        const feedKeys = canPreloadShardedFeed
           ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys]
-          : [STORAGE_KEYS.feedTime];
+          : useShardedCache
+            ? []
+            : [STORAGE_KEYS.feedTime];
         for (const key of feedKeys) {
           if (!(key in prefetched)) {
             keysToFetch.push(key);
@@ -114,7 +117,7 @@ export async function initialize(
   } else {
     // No gate prefetch (e.g., cashback portal page or direct caller): batch everything in 1 IPC
     const base = prefetched ?? {};
-    const desiredKeys = useShardedCache
+    const desiredKeys = canPreloadShardedFeed
       ? [
           STORAGE_KEYS.version,
           ...SETTINGS_STORAGE_KEYS,
@@ -123,12 +126,14 @@ export async function initialize(
           STORAGE_KEYS.feedServices,
           ...candidateBucketKeys,
         ]
-      : [
-          STORAGE_KEYS.version,
-          ...SETTINGS_STORAGE_KEYS,
-          STORAGE_KEYS.hostIndex,
-          STORAGE_KEYS.feedTime,
-        ];
+      : useShardedCache
+        ? [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostBloom]
+        : [
+            STORAGE_KEYS.version,
+            ...SETTINGS_STORAGE_KEYS,
+            STORAGE_KEYS.hostIndex,
+            STORAGE_KEYS.feedTime,
+          ];
     const keysToFetch = desiredKeys.filter((key) => !(key in base));
     const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
     const combined: Record<string, unknown> = { ...base };

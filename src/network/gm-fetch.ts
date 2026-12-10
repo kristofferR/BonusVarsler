@@ -89,13 +89,25 @@ export class GMFetch implements FetchAdapter {
     return this.fetchJSON<T>(primaryUrl);
   }
 
-  async checkUrlBlocked(url: string): Promise<boolean> {
+  async checkUrlBlocked(url: string, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) {
+      return false;
+    }
     try {
       // For userscript, use regular fetch with no-cors mode
       // no-referrer: the ad network must not learn which shop the user is on
-      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer" });
+      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", signal });
       return false;
-    } catch {
+    } catch (err) {
+      if (
+        signal?.aborted ||
+        (typeof err === "object" &&
+          err !== null &&
+          "name" in err &&
+          (err as { name?: unknown }).name === "AbortError")
+      ) {
+        return false;
+      }
       return true;
     }
   }
