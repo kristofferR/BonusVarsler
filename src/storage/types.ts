@@ -54,10 +54,10 @@ export interface StorageAdapter {
   ): Promise<FeedCacheCommitResult>;
 
   /**
-   * Optional single-writer feed cache clear serialized with commitFeedCache.
-   * Removes the feed cache keys and advances the persisted generation counter.
+   * Optional single-writer full feed cache clear serialized with commitFeedCache.
+   * Removes all persisted feed cache keys and advances the persisted generation counter.
    */
-  clearFeedCache?(keys: string[]): Promise<number>;
+  clearFeedCache?(): Promise<number>;
 }
 
 /**
@@ -107,7 +107,15 @@ export async function storageSetMany(
     await storage.setMany(items);
     return;
   }
-  await Promise.all(entries.map(([key, value]) => storage.set(key, value)));
+  // Wait for every started split write to settle before propagating failure so a queued
+  // clear/commit cannot overtake still-pending writes.
+  const settled = await Promise.allSettled(
+    entries.map(([key, value]) => storage.set(key, value))
+  );
+  const firstRejected = settled.find((r) => r.status === "rejected");
+  if (firstRejected && firstRejected.status === "rejected") {
+    throw firstRejected.reason;
+  }
 }
 
 const adapterFeedQueues = new WeakMap<StorageAdapter, Promise<unknown>>();
@@ -177,7 +185,7 @@ export async function storageClearFeedCache(
   keys: string[]
 ): Promise<number> {
   if (typeof storage.clearFeedCache === "function") {
-    return await storage.clearFeedCache(keys);
+    return await storage.clearFeedCache();
   }
 
   return enqueueAdapterFeedOp(storage, async () => {
@@ -199,6 +207,10 @@ export async function storageClearFeedCache(
     } else {
       await storage.remove(keys);
       await storage.set(generationKey, nextGen);
+      const persisted = normalizeFeedGeneration(await storage.get<unknown>(generationKey, 0));
+      if (persisted !== nextGen) {
+        throw new Error("Feed cache generation write did not persist");
+      }
     }
     return nextGen;
   });

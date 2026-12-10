@@ -39,15 +39,19 @@ import {
   // Overlap the Stage-2 ESM import with the batched settings + merchant bucket storage IPC
   const browserAPI = typeof browser !== "undefined" ? browser : chrome;
   const uiModuleUrl = browserAPI.runtime.getURL("content-ui.js");
-  const [{ runExtensionUI }, prefetched] = await Promise.all([
-    import(uiModuleUrl) as Promise<typeof import("./extension-ui.js")>,
-    prefetchStage2Data(storage, currentHost, gate.prefetched),
-  ]);
-  await runExtensionUI({
-    currentHost,
-    currentPathname,
-    storage,
-    sessionStorage,
-    prefetched,
-  });
+  try {
+    const [{ runExtensionUI }, prefetched] = await Promise.all([
+      import(uiModuleUrl) as Promise<typeof import("./extension-ui.js")>,
+      prefetchStage2Data(storage, currentHost, gate.prefetched),
+    ]);
+    await runExtensionUI({
+      currentHost,
+      currentPathname,
+      storage,
+      sessionStorage,
+      prefetched,
+    });
+  } catch (err) {
+    console.error("[BonusVarsler] Failed to load Stage-2 UI module:", err);
+  }
 })();

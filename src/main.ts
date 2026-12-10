@@ -156,10 +156,22 @@ export async function initialize(
   const feedManager = new FeedManager(storage, fetcher);
 
   // Quick host check: use Bloom filter on sharded adapters, else check hostIndex
-  const bloomCheck =
+  let bloomCheck =
     useShardedCache && preloaded
       ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES)
       : null;
+
+  // During incomplete first-run setup, Stage 1 admits non-merchant pages despite a Bloom
+  // miss. Re-check the current Bloom filter once before returning no-match so a feed
+  // refresh completed by another tab between Stage 1 and Stage 2 is not missed.
+  if (bloomCheck === false && !settings.isSetupComplete()) {
+    const freshBloom = await storage.get<unknown>(STORAGE_KEYS.hostBloom, null);
+    bloomCheck = mightContainHost(freshBloom, currentHost, DOMAIN_ALIASES);
+    if (bloomCheck !== false && preloaded) {
+      // Drop potentially stale feed keys so FeedManager reads fresh buckets for the match
+      preloaded = undefined;
+    }
+  }
 
   if (bloomCheck === false) {
     return { status: "no-match", settings };

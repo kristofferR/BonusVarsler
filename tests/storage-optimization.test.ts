@@ -56,6 +56,7 @@ interface StorageStats {
   removeCalls: number;
   bytesRead: number;
   removedKeys: string[];
+  setManyKeyBatches: string[][];
 }
 
 function createInstrumentedStorage(initial: Record<string, unknown> = {}) {
@@ -68,6 +69,7 @@ function createInstrumentedStorage(initial: Record<string, unknown> = {}) {
     removeCalls: 0,
     bytesRead: 0,
     removedKeys: [],
+    setManyKeyBatches: [],
   };
 
   const resetStats = () => {
@@ -78,6 +80,7 @@ function createInstrumentedStorage(initial: Record<string, unknown> = {}) {
     stats.removeCalls = 0;
     stats.bytesRead = 0;
     stats.removedKeys = [];
+    stats.setManyKeyBatches = [];
   };
 
   const adapter: StorageAdapter = {
@@ -115,6 +118,7 @@ function createInstrumentedStorage(initial: Record<string, unknown> = {}) {
     },
     async setMany(items: Record<string, unknown>): Promise<void> {
       stats.setManyCalls++;
+      stats.setManyKeyBatches.push(Object.keys(items).sort());
       for (const [key, value] of Object.entries(items)) {
         store.set(key, value);
       }
@@ -793,7 +797,10 @@ describe("options.js storage keys & batching hygiene", () => {
     expect(refreshed).not.toBeNull();
     expect(sentEtags).toEqual([undefined, '"etag-v1"']);
     expect(stats.setManyCalls).toBe(1);
-    // Bucket keys were not rewritten — feedTime was refreshed to now
+    // Exact key assertion: 304 with unchanged ETag writes ONLY feedTime and feedGeneration (no buckets/etag)
+    expect(stats.setManyKeyBatches).toEqual([
+      [STORAGE_KEYS.feedGeneration, STORAGE_KEYS.feedTime].sort(),
+    ]);
     expect(Date.now() - (store.get(STORAGE_KEYS.feedTime) as number)).toBeLessThan(5000);
     expect(findBestOffer(refreshed!, "komplett.no", ALL_SERVICE_IDS, feedManager.getServices())).not.toBeNull();
 
@@ -1168,9 +1175,7 @@ describe("options.js storage keys & batching hygiene", () => {
 
     try {
       const storage = new ExtensionStorage();
-      await expect(storage.clearFeedCache([STORAGE_KEYS.feedTime])).rejects.toThrow(
-        "storage_error"
-      );
+      await expect(storage.clearFeedCache()).rejects.toThrow("storage_error");
       expect(removeCalled).toBe(false);
     } finally {
       if (originalBrowser === undefined) {
@@ -1422,9 +1427,15 @@ describe("options.js storage keys & batching hygiene", () => {
     const writerManager = new FeedManager(setManyOnlyAdapter, dummyFetcher);
     await writerManager.cacheFeed(v3Feed);
 
-    // Start from Stage 2 prefetch on a warm cache, then install V4 right after feedServices is read
-    triggerV4BetweenReads = true;
+    // Stage 2 prefetch on a setMany-only adapter must leave feed keys unread
     const preloaded = await prefetchStage2Data(setManyOnlyAdapter, "komplett.no");
+    const bucketKey = getCandidateBucketKeys("komplett.no", DOMAIN_ALIASES)[0]!;
+    expect(STORAGE_KEYS.feedTime in preloaded).toBe(false);
+    expect(STORAGE_KEYS.feedServices in preloaded).toBe(false);
+    expect(bucketKey in preloaded).toBe(false);
+
+    // Now arm the V4 hook immediately before getFeedForHost so the seqlock retry is exercised
+    triggerV4BetweenReads = true;
     const readerManager = new FeedManager(setManyOnlyAdapter, dummyFetcher);
     const warmResult = await readerManager.getFeedForHost("komplett.no", preloaded);
     await v4Installed;
@@ -1435,7 +1446,6 @@ describe("options.js storage keys & batching hygiene", () => {
 
     // Even if a caller passes a manually torn preload directly to getFeedForHost on a
     // split-read adapter, FeedManager must ignore it and read a coherent snapshot.
-    const bucketKey = getCandidateBucketKeys("komplett.no", DOMAIN_ALIASES)[0]!;
     const tornPreload: Record<string, unknown> = {
       [STORAGE_KEYS.feedTime]: Date.now(),
       [STORAGE_KEYS.feedServices]: v3Feed.services,
@@ -1445,5 +1455,234 @@ describe("options.js storage keys & batching hygiene", () => {
     const coherent = await reader2.getFeedForHost("komplett.no", tornPreload);
     expect(coherent?.merchants["komplett.no"]?.name).toBe("Komplett V4");
     expect(coherent?.services?.trumf?.name).toBe("Trumf V4");
+  });
+
+  test("packaged fallback feed is displayed without caching for 48 hours and late 304 after clear retries unconditionally", async () => {
+    const { adapter, store, stats, resetStats } = createInstrumentedStorage();
+    const v1Feed: FeedData = {
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: "Komplett V1",
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "1%" }],
+        },
+      },
+    };
+    const freshFeed: FeedData = {
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name: "Komplett Fresh",
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "5%" }],
+        },
+      },
+    };
+
+    // 1. Packaged fallback (fromFallback: true) must NOT write a 48h feedTime or buckets
+    const fallbackManager = new FeedManager(adapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v1Feed as T;
+      },
+      async fetchFeedConditional<T>() {
+        return { notModified: false, feed: v1Feed as T, etag: null, fromFallback: true };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+    const fallbackResult = await fallbackManager.getFeedForHost("komplett.no");
+    expect(fallbackResult?.merchants["komplett.no"]?.name).toBe("Komplett V1");
+    expect(stats.setManyCalls).toBe(0);
+    expect(store.get(STORAGE_KEYS.feedTime)).toBeUndefined();
+
+    // 2. Late 304 after cache clear retries unconditionally instead of returning cleared entry
+    const seedMgr = new FeedManager(adapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return v1Feed as T;
+      },
+      async fetchFeedConditional<T>() {
+        return { notModified: false, feed: v1Feed as T, etag: '"v1"' };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+    await seedMgr.getFeedForHost("komplett.no");
+    store.set(STORAGE_KEYS.feedTime, Date.now() - 49 * 60 * 60 * 1000);
+
+    let callNum = 0;
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    let resolveFirst!: (v: { notModified: true; etag: string }) => void;
+    const seenArgs: Array<{ etag?: string; gen?: number }> = [];
+
+    const retryMgr = new FeedManager(adapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return freshFeed as T;
+      },
+      fetchFeedConditional<T>(_url: string, etag?: string, generation?: number) {
+        callNum++;
+        seenArgs.push({ etag, gen: generation });
+        if (callNum === 1) {
+          markFirstStarted();
+          return new Promise((resolve) => {
+            resolveFirst = resolve as (v: { notModified: true; etag: string }) => void;
+          });
+        }
+        return Promise.resolve({
+          notModified: false as const,
+          feed: freshFeed as T,
+          etag: '"v2"',
+        });
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+
+    const pending = retryMgr.getFeedForHost("komplett.no");
+    await firstStarted;
+    await seedMgr.clearCache();
+    resolveFirst({ notModified: true, etag: '"v1"' });
+
+    const finalFeed = await pending;
+    expect(seenArgs.length).toBe(2);
+    expect(seenArgs[0]?.etag).toBe('"v1"');
+    expect(seenArgs[1]?.etag).toBeUndefined();
+    expect(seenArgs[1]?.gen).toBeGreaterThan(seenArgs[0]?.gen ?? -1);
+    expect(finalFeed?.merchants["komplett.no"]?.name).toBe("Komplett Fresh");
+    resetStats();
+  });
+
+  test("migration re-checks stored version before clearing another tab's feed and writes version last on GM", async () => {
+    const { adapter, store, stats, resetStats } = createInstrumentedStorage({
+      [STORAGE_KEYS.version]: CURRENT_VERSION,
+      [STORAGE_KEYS.feedTime]: Date.now(),
+      [STORAGE_KEYS.enabledServices]: ["trumf", "sas"],
+      [STORAGE_KEYS.setupComplete]: true,
+    });
+
+    // Tab A captured stale pre-migration version before Tab B completed migration
+    const settings = new Settings(adapter);
+    resetStats();
+    await settings.load({
+      [STORAGE_KEYS.version]: "10.0",
+      [STORAGE_KEYS.enabledServices]: ["trumf"],
+      [STORAGE_KEYS.setupComplete]: false,
+    });
+    expect(stats.removedKeys.length).toBe(0);
+    expect(store.get(STORAGE_KEYS.feedTime)).toBeDefined();
+    expect(settings.getEnabledServices()).toEqual(["trumf", "sas"]);
+    expect(settings.isSetupComplete()).toBe(true);
+
+    // Non-atomic adapter writes settings before version marker during migration
+    const writeOrder: string[] = [];
+    const nonAtomicStore = new Map<string, unknown>([
+      [STORAGE_KEYS.version, "9.0"],
+      [LEGACY_KEYS.feedTime_v4, 123],
+    ]);
+    const nonAtomicAdapter: StorageAdapter = {
+      async get<T>(key: string, defaultValue: T): Promise<T> {
+        return (nonAtomicStore.has(key) ? nonAtomicStore.get(key) : defaultValue) as T;
+      },
+      async set(key: string, value: unknown): Promise<void> {
+        writeOrder.push(key);
+        nonAtomicStore.set(key, value);
+      },
+      async remove(keys: string[]): Promise<void> {
+        for (const key of keys) nonAtomicStore.delete(key);
+      },
+    };
+    const gmSettings = new Settings(nonAtomicAdapter);
+    await gmSettings.runMigrations("9.0");
+    const setupIdx = writeOrder.indexOf(STORAGE_KEYS.setupComplete);
+    const servicesIdx = writeOrder.indexOf(STORAGE_KEYS.enabledServices);
+    const versionIdx = writeOrder.indexOf(STORAGE_KEYS.version);
+    expect(servicesIdx).toBeGreaterThanOrEqual(0);
+    expect(setupIdx).toBeGreaterThanOrEqual(0);
+    expect(versionIdx).toBeGreaterThan(servicesIdx);
+    expect(versionIdx).toBeGreaterThan(setupIdx);
+  });
+
+  test("GMStorage.clearFeedCache propagates deleteValue/setValue rejections and storageSetMany settles all split writes", async () => {
+    const originalGM = (globalThis as { GM?: unknown }).GM;
+    const gmMap = new Map<string, unknown>([
+      [STORAGE_KEYS.feedData, { merchants: {} }],
+      [STORAGE_KEYS.feedGeneration, 2],
+    ]);
+    let failDeleteKey: string | null = STORAGE_KEYS.feedData;
+    let failSetGen = false;
+
+    (globalThis as { GM?: unknown }).GM = {
+      async getValue(key: string, def: unknown) {
+        return gmMap.has(key) ? gmMap.get(key) : def;
+      },
+      async setValue(key: string, value: unknown) {
+        if (failSetGen && key === STORAGE_KEYS.feedGeneration) {
+          throw new Error("GM setValue failed");
+        }
+        gmMap.set(key, value);
+      },
+      async deleteValue(key: string) {
+        if (failDeleteKey === key) {
+          throw new Error("GM deleteValue failed");
+        }
+        gmMap.delete(key);
+      },
+    };
+
+    try {
+      const gm = new GMStorage();
+      await expect(gm.clearFeedCache()).rejects.toThrow("GM deleteValue failed");
+      expect(gmMap.get(STORAGE_KEYS.feedGeneration)).toBe(2);
+
+      failDeleteKey = null;
+      failSetGen = true;
+      await expect(gm.clearFeedCache()).rejects.toThrow("GM setValue failed");
+      expect(gmMap.get(STORAGE_KEYS.feedGeneration)).toBe(2);
+
+      failSetGen = false;
+      expect(await gm.clearFeedCache()).toBe(3);
+      expect(gmMap.get(STORAGE_KEYS.feedGeneration)).toBe(3);
+    } finally {
+      if (originalGM === undefined) {
+        delete (globalThis as { GM?: unknown }).GM;
+      } else {
+        (globalThis as { GM?: unknown }).GM = originalGM;
+      }
+    }
+
+    // storageSetMany waits for slower sibling writes to settle before propagating rejection
+    let slowWriteSettled = false;
+    const splitAdapter: StorageAdapter = {
+      async get<T>(_k: string, d: T) {
+        return d;
+      },
+      async set(key: string) {
+        if (key === "failKey") {
+          throw new Error("split write failed");
+        }
+        await new Promise((r) => setTimeout(r, 15));
+        slowWriteSettled = true;
+      },
+      async remove() {},
+    };
+    await expect(storageSetMany(splitAdapter, { failKey: 1, slowKey: 2 })).rejects.toThrow(
+      "split write failed"
+    );
+    expect(slowWriteSettled).toBe(true);
   });
 });

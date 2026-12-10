@@ -874,4 +874,84 @@ describe("CSS and interaction behavior invariants", () => {
 
     cleanup();
   });
+
+  test("interrupted snap that resolves to a new corner without movement still persists the new corner", () => {
+    const container = new MockElement("div");
+    container.className = "container bottom-right";
+    const header = new MockElement("div");
+    header.className = "header";
+    container.appendChild(header);
+
+    let currentRect = { left: 900, top: 600, right: 1260, bottom: 780, width: 360, height: 180 };
+    container.getBoundingClientRect = () => currentRect;
+
+    const savedPositions: string[] = [];
+    const cleanup = makeCornerDraggable(container as unknown as HTMLElement, async (pos) => {
+      savedPositions.push(pos);
+    });
+
+    // Drag slightly toward bottom-right so a bottom-right snap starts
+    const down1 = Object.assign(new Event("mousedown", { bubbles: true }), {
+      button: 0,
+      clientX: 950,
+      clientY: 620,
+    });
+    Object.defineProperty(down1, "target", { value: header });
+    EventTarget.prototype.dispatchEvent.call(container, down1);
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove"), { clientX: 970, clientY: 630 }));
+    mockDoc.dispatchEvent(new Event("mouseup"));
+    expect(savedPositions).toEqual(["bottom-right"]);
+
+    // Mid-snap, panel's center is now above viewport midpoint (e.g. tall panel), grab & release without moving
+    currentRect = { left: 900, top: 20, right: 1260, bottom: 300, width: 360, height: 280 };
+    const down2 = Object.assign(new Event("mousedown", { bubbles: true }), {
+      button: 0,
+      clientX: 950,
+      clientY: 40,
+    });
+    Object.defineProperty(down2, "target", { value: header });
+    EventTarget.prototype.dispatchEvent.call(container, down2);
+    mockDoc.dispatchEvent(new Event("mouseup"));
+
+    expect(savedPositions).toEqual(["bottom-right", "top-right"]);
+    cleanup();
+  });
+
+  test("closing notification or reminder before DOMContentLoaded cancels deferred mount at document-start", () => {
+    const savedBody = mockDoc.body;
+    (mockDoc as unknown as { body: MockElement | null }).body = null;
+    try {
+      const notifHost = createNotification({
+        match: makeMatch(false),
+        settings: makeMockSettings(),
+        services: SERVICES_FALLBACK,
+        i18n: new StaticI18n(),
+        fetcher: {
+          fetchJSON: async () => null,
+          fetchFeed: async () => null,
+          checkUrlBlocked: async () => false,
+        },
+        sessionStorage: { get: () => null, set: () => {} },
+        currentHost: "komplett.no",
+        currentPathname: "/",
+      });
+
+      const reminderHost = createReminderNotification({
+        service: SERVICES_FALLBACK.trumf!,
+        settings: makeMockSettings(),
+        i18n: new StaticI18n(),
+      });
+
+      // Press Escape before DOMContentLoaded fires (closes both views)
+      mockDoc.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+
+      // Restore body and fire DOMContentLoaded: closed views must NOT mount afterward
+      (mockDoc as unknown as { body: MockElement | null }).body = savedBody;
+      mockDoc.dispatchEvent(new Event("DOMContentLoaded"));
+      expect(savedBody.childNodes).not.toContain(notifHost as unknown as MockElement);
+      expect(savedBody.childNodes).not.toContain(reminderHost as unknown as MockElement);
+    } finally {
+      (mockDoc as unknown as { body: MockElement | null }).body = savedBody;
+    }
+  });
 });

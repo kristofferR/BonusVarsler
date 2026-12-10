@@ -4,7 +4,12 @@
  */
 
 import type { StorageAdapter } from "../storage/types.js";
-import { storageClearFeedCache, storageGetMany, storageSetMany } from "../storage/types.js";
+import {
+  storageClearFeedCache,
+  storageGetMany,
+  storageSetMany,
+  supportsAtomicBatch,
+} from "../storage/types.js";
 import type { Position, Theme } from "../config/constants.js";
 import {
   ALL_FEED_CACHE_KEYS,
@@ -76,10 +81,9 @@ export class Settings {
     }
 
     try {
-      const storedVersion =
-        preloadedVersion !== undefined
-          ? preloadedVersion
-          : await this.storage.get<string | null>(STORAGE_KEYS.version, null);
+      // Always re-read version before clearing cache when the snapshot looked old/missing,
+      // so a tab that passed Stage 1 before another tab migrated does not clear the new feed.
+      const storedVersion = await this.storage.get<string | null>(STORAGE_KEYS.version, null);
 
       if (storedVersion !== CURRENT_VERSION) {
         // Check if this is a legacy user upgrading (single batched read)
@@ -124,21 +128,27 @@ export class Settings {
           STORAGE_KEYS.reminderShown,
         ]);
 
-        const updates: Record<string, unknown> = {
-          [STORAGE_KEYS.version]: CURRENT_VERSION,
-        };
-
-        // Seed legacy users with Trumf-only
-        if (isLegacyUser) {
-          updates[STORAGE_KEYS.enabledServices] = ["trumf"];
+        if (supportsAtomicBatch(this.storage)) {
+          const updates: Record<string, unknown> = {
+            [STORAGE_KEYS.version]: CURRENT_VERSION,
+          };
+          if (isLegacyUser) {
+            updates[STORAGE_KEYS.enabledServices] = ["trumf"];
+          }
+          if (isExistingUser) {
+            updates[STORAGE_KEYS.setupComplete] = true;
+          }
+          await storageSetMany(this.storage, updates);
+        } else {
+          // Non-atomic adapters (e.g. GMStorage): persist settings before publishing version
+          if (isLegacyUser) {
+            await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
+          }
+          if (isExistingUser) {
+            await this.storage.set(STORAGE_KEYS.setupComplete, true);
+          }
+          await this.storage.set(STORAGE_KEYS.version, CURRENT_VERSION);
         }
-
-        // Mark existing users as having completed setup
-        if (isExistingUser) {
-          updates[STORAGE_KEYS.setupComplete] = true;
-        }
-
-        await storageSetMany(this.storage, updates);
 
         console.log("[BonusVarsler] Migrated to version", CURRENT_VERSION);
         return true;
@@ -166,7 +176,7 @@ export class Settings {
       const preloadedVersion =
         (initial[STORAGE_KEYS.version] as string | null | undefined) ?? null;
       const migrated = await this.runMigrations(preloadedVersion);
-      if (!migrated) {
+      if (!migrated && preloadedVersion === CURRENT_VERSION) {
         source = {};
         for (const key of SETTINGS_STORAGE_KEYS) {
           source[key] = initial[key];
@@ -178,7 +188,7 @@ export class Settings {
         ? ((source[STORAGE_KEYS.version] as string | null | undefined) ?? null)
         : undefined;
       const migrated = await this.runMigrations(preloadedVersion);
-      if (migrated) {
+      if (migrated || preloadedVersion !== CURRENT_VERSION) {
         // Re-read fresh post-migration settings instead of stale preloaded values
         source = undefined;
       }

@@ -425,7 +425,8 @@ export class FeedManager {
             refreshItems[STORAGE_KEYS.feedEtag] = responseEtag;
           }
 
-          let committed = false;
+          let outcome: "committed" | "conflict" | "error" = "error";
+          let conflictGeneration = capturedGeneration;
           try {
             const commit = await storageCommitFeedCache(
               this.storage,
@@ -433,16 +434,41 @@ export class FeedManager {
               capturedGeneration,
               refreshItems
             );
-            committed = commit.committed;
+            outcome = commit.committed ? "committed" : "conflict";
+            conflictGeneration = commit.generation;
           } catch {
-            // Ignore refresh write failures; still return the validated cached data
-            committed = true;
+            outcome = "error";
           }
 
-          if (!committed) {
+          if (outcome !== "committed") {
             const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
             if (newer) {
               return newer;
+            }
+            if (outcome === "conflict") {
+              // Cache was cleared while the 304 was in flight; discard the invalidated entry
+              // and fetch once unconditionally against the new generation.
+              const retry = await this.fetcher.fetchFeedConditional!<FeedData>(
+                CONFIG.feedUrl,
+                undefined,
+                conflictGeneration
+              );
+              if (retry && !retry.notModified && isValidFeed(retry.feed)) {
+                if (retry.fromFallback) {
+                  this.updateServicesFromFeed(retry.feed);
+                  return retry.feed;
+                }
+                return this.storeAndSliceFeed(
+                  currentHost,
+                  retry.feed,
+                  retry.etag,
+                  conflictGeneration,
+                  isAtomic,
+                  bucketKeys,
+                  dataKeys
+                );
+              }
+              return null;
             }
           }
 
@@ -451,6 +477,15 @@ export class FeedManager {
         }
 
         if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
+          if (conditional.fromFallback) {
+            // Packaged fallback: display without overwriting a newer cache or setting a 48h TTL
+            const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+            if (newer) {
+              return newer;
+            }
+            this.updateServicesFromFeed(conditional.feed);
+            return conditional.feed;
+          }
           return this.storeAndSliceFeed(
             currentHost,
             conditional.feed,
@@ -528,9 +563,9 @@ export class FeedManager {
   ): Promise<FeedData> {
     if (isAtomic) {
       const buckets = partitionMerchantsByBucket(feed.merchants);
-      const committed = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
+      const status = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
 
-      if (!committed) {
+      if (status !== "committed") {
         const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
         if (newer) {
           return newer;
@@ -550,7 +585,7 @@ export class FeedManager {
     // Non-atomic adapter with conditional fetch: serialize monolithic commit with generation check
     const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
     const hosts = feed.merchants ? Object.keys(feed.merchants) : [];
-    let committed = true;
+    let status: "committed" | "conflict" | "error" = "error";
     try {
       const result = await storageCommitFeedCache(
         this.storage,
@@ -563,12 +598,12 @@ export class FeedManager {
           [STORAGE_KEYS.feedEtag]: normalizedEtag,
         }
       );
-      committed = result.committed;
+      status = result.committed ? "committed" : "conflict";
     } catch {
-      committed = true;
+      status = "error";
     }
 
-    if (!committed) {
+    if (status !== "committed") {
       const newer = await this.readFreshHostFeed(false, [], dataKeys);
       if (newer) {
         return newer;
@@ -595,7 +630,10 @@ export class FeedManager {
   async cacheFeed(data: FeedData): Promise<void> {
     if (supportsAtomicBatch(this.storage)) {
       const buckets = partitionMerchantsByBucket(data.merchants ?? {});
-      await this.commitShardedFeed(data, buckets, null, null);
+      const status = await this.commitShardedFeed(data, buckets, null, null);
+      if (status !== "committed") {
+        this.updateServicesFromFeed(data);
+      }
     } else {
       await this.cacheMonolithicFeed(data);
     }
@@ -606,10 +644,10 @@ export class FeedManager {
     buckets: Record<string, Merchant>[],
     etag: string | null = null,
     expectedGeneration: number | null = null
-  ): Promise<boolean> {
+  ): Promise<"committed" | "conflict" | "error"> {
     if (!supportsAtomicBatch(this.storage)) {
       await this.cacheMonolithicFeed(data);
-      return true;
+      return "committed";
     }
     try {
       const hosts = data.merchants ? Object.keys(data.merchants) : [];
@@ -634,12 +672,12 @@ export class FeedManager {
       );
       if (result.committed) {
         this.updateServicesFromFeed(data);
+        return "committed";
       }
-      return result.committed;
+      return "conflict";
     } catch {
-      // Storage full or unavailable, continue without caching or deleting legacy cache
-      this.updateServicesFromFeed(data);
-      return true;
+      // Storage full or unavailable: keep failure distinct from a successful commit
+      return "error";
     }
   }
 
@@ -687,8 +725,8 @@ export class FeedManager {
     if (feed && isValidFeed(feed)) {
       if (isAtomic) {
         const buckets = partitionMerchantsByBucket(feed.merchants ?? {});
-        const committed = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
-        if (!committed) {
+        const status = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
+        if (status !== "committed") {
           const newer = await this.getCachedFeed();
           if (newer) {
             return newer;

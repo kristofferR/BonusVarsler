@@ -120,10 +120,11 @@ function createBackgroundHarness({
   };
 
   const sandboxAbortSignal = disableAbortSignalTimeout ? {} : AbortSignal;
-  const sandboxSetTimeout = fastTimers
-    ? (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
-        setTimeout(fn, Math.min(ms ?? 0, 1), ...args)
-    : setTimeout;
+  const scheduledDelays: number[] = [];
+  const sandboxSetTimeout = (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    scheduledDelays.push(ms ?? 0);
+    return setTimeout(fn, fastTimers ? Math.min(ms ?? 0, 1) : ms, ...args);
+  };
 
   const sandbox: Record<string, unknown> = {
     browser: mockBrowser,
@@ -214,7 +215,14 @@ function createBackgroundHarness({
     };
   }
 
-  return { sendMessage, connectPort, fetchCalls, storageMap, onMessageListener: onMessageListener! };
+  return {
+    sendMessage,
+    connectPort,
+    fetchCalls,
+    scheduledDelays,
+    storageMap,
+    onMessageListener: onMessageListener!,
+  };
 }
 
 const SAMPLE_FEED = {
@@ -315,7 +323,7 @@ describe("background.js fetchFeed hardening", () => {
   });
 
   test("retries immediately without If-None-Match when conditional request gets HTTP 403", async () => {
-    const { sendMessage, fetchCalls } = createBackgroundHarness({
+    const { sendMessage, fetchCalls, scheduledDelays } = createBackgroundHarness({
       fetchImpl: async (_url, init) => {
         const headers = (init?.headers ?? {}) as Record<string, string>;
         if (headers["If-None-Match"]) {
@@ -325,20 +333,18 @@ describe("background.js fetchFeed hardening", () => {
       },
     });
 
-    const start = performance.now();
     const result = await sendMessage({ type: "fetchFeed", etag: '"stale"' });
-    const elapsed = performance.now() - start;
 
     expect(result).toEqual({ feed: SAMPLE_FEED, etag: '"fresh"' });
     expect(fetchCalls.length).toBe(2);
     expect((fetchCalls[0]?.init?.headers as Record<string, string>)["If-None-Match"]).toBe('"stale"');
     expect((fetchCalls[1]?.init?.headers as Record<string, string>)["If-None-Match"]).toBeUndefined();
-    // Should retry immediately without waiting for retryDelays[0] (100ms)
-    expect(elapsed).toBeLessThan(80);
+    // Immediate plain GET schedules no backoff sleep timer
+    expect(scheduledDelays.filter((ms) => ms < 10000)).toEqual([]);
   });
 
   test("retries immediately without If-None-Match when conditional request throws a CORS/network error", async () => {
-    const { sendMessage, fetchCalls } = createBackgroundHarness({
+    const { sendMessage, fetchCalls, scheduledDelays } = createBackgroundHarness({
       fetchImpl: async (_url, init) => {
         const headers = (init?.headers ?? {}) as Record<string, string>;
         if (headers["If-None-Match"]) {
@@ -348,29 +354,28 @@ describe("background.js fetchFeed hardening", () => {
       },
     });
 
-    const start = performance.now();
     const result = await sendMessage({ type: "fetchFeed", etag: '"stale"' });
-    const elapsed = performance.now() - start;
 
     expect(result).toEqual({ feed: SAMPLE_FEED, etag: '"recovered"' });
     expect(fetchCalls.length).toBe(2);
     expect((fetchCalls[1]?.init?.headers as Record<string, string>)["If-None-Match"]).toBeUndefined();
-    expect(elapsed).toBeLessThan(80);
+    expect(scheduledDelays.filter((ms) => ms < 10000)).toEqual([]);
   });
 
-  test("falls back to bundled data/sitelist.json with etag: null when remote retries fail", async () => {
+  test("falls back to bundled data/sitelist.json marked fromFallback when remote retries fail or return array merchants", async () => {
     const { sendMessage, fetchCalls } = createBackgroundHarness({
       fastTimers: true,
       fetchImpl: async (url) => {
         if (url.endsWith("data/sitelist.json")) {
           return jsonResponse(BUNDLED_FEED);
         }
-        throw new TypeError("Network offline");
+        // Invalid merchant array must be rejected in the worker so fallback runs
+        return jsonResponse({ merchants: [] });
       },
     });
 
     const result = await sendMessage({ type: "fetchFeed" });
-    expect(result).toEqual({ feed: BUNDLED_FEED, etag: null });
+    expect(result).toEqual({ feed: BUNDLED_FEED, etag: null, fromFallback: true });
     expect(fetchCalls.length).toBe(6); // 5 retries + 1 bundled fallback
     expect(fetchCalls[5]?.url).toBe("chrome-extension://test-id/data/sitelist.json");
   });
@@ -417,10 +422,9 @@ describe("background.js fetchFeed hardening", () => {
 
   test("conditional fetch timeout uses normal backoff retry instead of immediate plain GET", async () => {
     let attempt = 0;
-    const timestamps: number[] = [];
-    const { sendMessage, fetchCalls } = createBackgroundHarness({
+    const { sendMessage, fetchCalls, scheduledDelays } = createBackgroundHarness({
+      fastTimers: true,
       fetchImpl: async (_url, init) => {
-        timestamps.push(performance.now());
         attempt += 1;
         if (attempt === 1) {
           const err = new Error("TimeoutError");
@@ -436,8 +440,8 @@ describe("background.js fetchFeed hardening", () => {
     const result = await sendMessage({ type: "fetchFeed", etag: '"v1"' });
     expect(result).toEqual({ notModified: true, etag: '"v1"' });
     expect(fetchCalls.length).toBe(2);
-    // Attempt 2 waited for retryDelays[0] (100ms) instead of firing immediately without If-None-Match
-    expect(timestamps[1]! - timestamps[0]!).toBeGreaterThanOrEqual(80);
+    // Attempt 2 requested retryDelays[0] (100ms) backoff instead of immediate plain GET
+    expect(scheduledDelays.filter((ms) => ms < 10000)).toEqual([100]);
   });
 
   test("adblockProbe port disconnect aborts in-flight background fetch immediately", async () => {

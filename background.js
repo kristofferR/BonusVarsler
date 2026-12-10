@@ -144,7 +144,13 @@ function createTimeoutSignal(ms) {
 }
 
 function isValidFeed(feed) {
-  return feed && typeof feed.merchants === "object" && feed.merchants !== null;
+  return (
+    feed !== null &&
+    typeof feed === "object" &&
+    typeof feed.merchants === "object" &&
+    feed.merchants !== null &&
+    !Array.isArray(feed.merchants)
+  );
 }
 
 function normalizeEtag(etag) {
@@ -264,9 +270,10 @@ async function fetchFeedResult(etag) {
     return remoteResult;
   }
 
-  // Fallback: bundled feed packaged with the extension
+  // Fallback: bundled feed packaged with the extension (marked so callers display
+  // it without overwriting a newer cache or deferring remote refresh for 48 hours)
   const bundled = await fetchBundledFallback();
-  return { feed: bundled, etag: null };
+  return { feed: bundled, etag: null, fromFallback: true };
 }
 
 function getFeed(rawEtag, rawGeneration) {

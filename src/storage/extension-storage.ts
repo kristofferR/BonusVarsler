@@ -76,7 +76,7 @@ export class ExtensionStorage implements StorageAdapter {
     };
   }
 
-  async clearFeedCache(_keys: string[]): Promise<number> {
+  async clearFeedCache(): Promise<number> {
     const response = (await getBrowserAPI().runtime.sendMessage({
       type: "clearFeedCache",
     })) as { cleared?: boolean; generation?: number; error?: string } | null;

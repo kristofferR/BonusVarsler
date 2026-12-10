@@ -156,7 +156,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   }
 
   // Mount fully assembled shadow tree in a single style/layout pass
-  appendToBody(shadowHost);
+  const cancelMount = appendToBody(shadowHost);
 
   // Event handlers
   let draggableCleanup: CleanupFunction | null = null;
@@ -166,6 +166,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   function closeNotification() {
     if (isClosed) return;
     isClosed = true;
+    cancelMount();
     adblockController?.abort();
     adblockController = null;
     draggableCleanup?.();

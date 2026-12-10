@@ -100,12 +100,29 @@ import { SERVICES_FALLBACK } from "../config/services.js";
         return;
       }
 
-      // Count 2+: Auto-enable all services and complete setup
+      // Count 2+: Auto-enable all services and complete setup only after confirming persistence
+      const previousServices = [...result.settings.getEnabledServices()];
       const allServices = Object.values(result.feedManager.getServices())
         .filter((s) => !s.comingSoon)
         .map((s) => s.id);
       await result.settings.setEnabledServices(allServices);
-      await result.settings.setSetupComplete(true);
+      const storedServices = await storage.get<unknown>(STORAGE_KEYS.enabledServices, null);
+      const expectedSorted = [...new Set(allServices)].sort((a, b) => a.localeCompare(b));
+      const persistedSorted = Array.isArray(storedServices)
+        ? [...new Set(storedServices.filter((id): id is string => typeof id === "string"))].sort(
+            (a, b) => a.localeCompare(b)
+          )
+        : null;
+      const servicesPersisted =
+        persistedSorted !== null &&
+        persistedSorted.length === expectedSorted.length &&
+        persistedSorted.every((id, index) => id === expectedSorted[index]);
+      if (servicesPersisted) {
+        await result.settings.setSetupComplete(true);
+      } else {
+        // Silent GM write failure: keep previous selection and leave setup retryable
+        await result.settings.setEnabledServices(previousServices);
+      }
       // Continue to show notification
     }
   }

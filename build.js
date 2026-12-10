@@ -124,7 +124,7 @@ function createManifest(platform) {
     manifest.browser_specific_settings = {
       gecko: {
         id: EXTENSION_CONFIG.firefoxId,
-        strict_min_version: "142.0",
+        strict_min_version: "146.0",
         granted_host_permissions: true,
         data_collection_permissions: {
           required: ["none"],

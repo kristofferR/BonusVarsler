@@ -81,7 +81,7 @@
         generation: typeof response.generation === "number" ? response.generation : 0
       };
     }
-    async clearFeedCache(_keys) {
+    async clearFeedCache() {
       const response = await getBrowserAPI().runtime.sendMessage({
         type: "clearFeedCache"
       });
@@ -655,16 +655,20 @@ ${candidate}
     }
     const browserAPI = typeof browser !== "undefined" ? browser : chrome;
     const uiModuleUrl = browserAPI.runtime.getURL("content-ui.js");
-    const [{ runExtensionUI }, prefetched] = await Promise.all([
-      import(uiModuleUrl),
-      prefetchStage2Data(storage, currentHost, gate.prefetched)
-    ]);
-    await runExtensionUI({
-      currentHost,
-      currentPathname,
-      storage,
-      sessionStorage: sessionStorage2,
-      prefetched
-    });
+    try {
+      const [{ runExtensionUI }, prefetched] = await Promise.all([
+        import(uiModuleUrl),
+        prefetchStage2Data(storage, currentHost, gate.prefetched)
+      ]);
+      await runExtensionUI({
+        currentHost,
+        currentPathname,
+        storage,
+        sessionStorage: sessionStorage2,
+        prefetched
+      });
+    } catch (err) {
+      console.error("[BonusVarsler] Failed to load Stage-2 UI module:", err);
+    }
   })();
 })();

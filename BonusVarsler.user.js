@@ -22,6 +22,212 @@
 // ==/UserScript==
 
 (() => {
+  // src/storage/types.ts
+  function supportsAtomicBatch(storage) {
+    return typeof storage.setMany === "function";
+  }
+  async function storageGetMany(storage, keys) {
+    if (keys.length === 0) {
+      return {};
+    }
+    if (typeof storage.getMany === "function") {
+      return await storage.getMany(keys);
+    }
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await storage.get(key, void 0)])
+    );
+    const result = {};
+    for (const [key, value] of entries) {
+      if (value !== void 0) {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
+  async function storageSetMany(storage, items) {
+    const entries = Object.entries(items);
+    if (entries.length === 0) {
+      return;
+    }
+    if (typeof storage.setMany === "function") {
+      await storage.setMany(items);
+      return;
+    }
+    const settled2 = await Promise.allSettled(
+      entries.map(([key, value]) => storage.set(key, value))
+    );
+    const firstRejected = settled2.find((r) => r.status === "rejected");
+    if (firstRejected && firstRejected.status === "rejected") {
+      throw firstRejected.reason;
+    }
+  }
+  var adapterFeedQueues = /* @__PURE__ */ new WeakMap();
+  function enqueueAdapterFeedOp(storage, op) {
+    const prev = adapterFeedQueues.get(storage) ?? Promise.resolve();
+    const next = prev.then(op, op);
+    adapterFeedQueues.set(
+      storage,
+      next.catch(() => {
+      })
+    );
+    return next;
+  }
+  function normalizeFeedGeneration(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+  }
+  async function storageCommitFeedCache(storage, generationKey, expectedGeneration, items, removeKeys) {
+    if (typeof storage.commitFeedCache === "function") {
+      return await storage.commitFeedCache(expectedGeneration, items, removeKeys);
+    }
+    return enqueueAdapterFeedOp(storage, async () => {
+      const rawGen = await storage.get(generationKey, 0);
+      const currentGen = normalizeFeedGeneration(rawGen);
+      if (expectedGeneration !== null && currentGen !== expectedGeneration) {
+        return { committed: false, generation: currentGen };
+      }
+      const nextGen = currentGen + 1;
+      await storageSetMany(storage, {
+        ...items,
+        [generationKey]: nextGen
+      });
+      if (removeKeys && removeKeys.length > 0) {
+        try {
+          await storage.remove(removeKeys);
+        } catch {
+        }
+      }
+      return { committed: true, generation: nextGen };
+    });
+  }
+  async function storageClearFeedCache(storage, generationKey, keys) {
+    if (typeof storage.clearFeedCache === "function") {
+      return await storage.clearFeedCache();
+    }
+    return enqueueAdapterFeedOp(storage, async () => {
+      const rawGen = await storage.get(generationKey, 0);
+      const nextGen = normalizeFeedGeneration(rawGen) + 1;
+      if (supportsAtomicBatch(storage)) {
+        const invalidation = { [generationKey]: nextGen };
+        for (const key of keys) {
+          invalidation[key] = null;
+        }
+        await storageSetMany(storage, invalidation);
+        try {
+          await storage.remove(keys);
+        } catch {
+        }
+      } else {
+        await storage.remove(keys);
+        await storage.set(generationKey, nextGen);
+        const persisted = normalizeFeedGeneration(await storage.get(generationKey, 0));
+        if (persisted !== nextGen) {
+          throw new Error("Feed cache generation write did not persist");
+        }
+      }
+      return nextGen;
+    });
+  }
+
+  // src/config/constants.ts
+  var CONFIG = {
+    feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
+    cacheDuration: 48 * 60 * 60 * 1e3,
+    // 48 hours
+    messageDuration: 10 * 60 * 1e3,
+    // 10 minutes
+    pageVisitsBeforeCooldown: 3,
+    // Start cooldown after this many page visits per site
+    maxRetries: 5,
+    retryDelays: [100, 500, 1e3, 2e3, 4e3],
+    // Exponential backoff
+    adblockTimeout: 3e3
+    // 3 seconds timeout for adblock checks
+  };
+  var STORAGE_KEYS = {
+    feedData: "BonusVarsler_FeedData_v1",
+    feedTime: "BonusVarsler_FeedTime_v1",
+    feedServices: "BonusVarsler_Services_v1",
+    hostIndex: "BonusVarsler_HostIndex_v1",
+    hostBloom: "BonusVarsler_HostBloom_v1",
+    feedBucketPrefix: "BonusVarsler_FeedBucket_",
+    feedEtag: "BonusVarsler_FeedEtag_v1",
+    feedGeneration: "BonusVarsler_FeedGen_v1",
+    hiddenSites: "BonusVarsler_HiddenSites",
+    blacklistedSites: "BonusVarsler_BlacklistedSites",
+    theme: "BonusVarsler_Theme",
+    startMinimized: "BonusVarsler_StartMinimized",
+    position: "BonusVarsler_Position",
+    sitePositions: "BonusVarsler_SitePositions",
+    reminderShown: "BonusVarsler_ReminderShown",
+    language: "BonusVarsler_Language",
+    enabledServices: "BonusVarsler_EnabledServices",
+    setupComplete: "BonusVarsler_SetupComplete",
+    setupShowCount: "BonusVarsler_SetupShowCount",
+    spennId: "BonusVarsler_SpennId",
+    version: "BonusVarsler_Version"
+  };
+  var SETTINGS_STORAGE_KEYS = [
+    STORAGE_KEYS.hiddenSites,
+    STORAGE_KEYS.blacklistedSites,
+    STORAGE_KEYS.theme,
+    STORAGE_KEYS.startMinimized,
+    STORAGE_KEYS.position,
+    STORAGE_KEYS.sitePositions,
+    STORAGE_KEYS.enabledServices,
+    STORAGE_KEYS.setupComplete,
+    STORAGE_KEYS.setupShowCount,
+    STORAGE_KEYS.spennId,
+    STORAGE_KEYS.language
+  ];
+  var FEED_BUCKET_COUNT = 32;
+  function getFeedBucketKey(index) {
+    return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
+  }
+  var ALL_FEED_BUCKET_KEYS = Array.from(
+    { length: FEED_BUCKET_COUNT },
+    (_, index) => getFeedBucketKey(index)
+  );
+  var ALL_FEED_CACHE_KEYS = [
+    STORAGE_KEYS.feedData,
+    STORAGE_KEYS.feedTime,
+    STORAGE_KEYS.feedServices,
+    STORAGE_KEYS.hostIndex,
+    STORAGE_KEYS.hostBloom,
+    STORAGE_KEYS.feedEtag,
+    ...ALL_FEED_BUCKET_KEYS
+  ];
+  var LEGACY_KEYS = {
+    feedData_v3: "BonusVarsler_FeedData_v3",
+    feedTime_v3: "BonusVarsler_FeedTime_v3",
+    hostIndex_v3: "BonusVarsler_HostIndex_v3",
+    feedData_v4: "BonusVarsler_FeedData_v4",
+    feedTime_v4: "BonusVarsler_FeedTime_v4",
+    hostIndex_v4: "BonusVarsler_HostIndex_v4"
+  };
+  var CURRENT_VERSION = "10.1";
+  var MESSAGE_SHOWN_KEY_PREFIX = "BonusVarsler_MessageShown_";
+  var PAGE_VISIT_COUNT_PREFIX = "BonusVarsler_PageVisits_";
+  function getMessageShownKey(currentHost, currentPathname = "/") {
+    return `${MESSAGE_SHOWN_KEY_PREFIX}${currentHost}|${currentPathname || "/"}`;
+  }
+  var DEFAULT_POSITION = "bottom-right";
+  var DEFAULT_THEME = "light";
+  var AD_TEST_URLS = [
+    "https://widgets.outbrain.com/outbrain.js",
+    "https://adligature.com/",
+    "https://secure.quantserve.com/quant.js",
+    "https://srvtrck.com/assets/css/LineIcons.css"
+  ];
+  var AD_BANNER_IDS = [
+    "AdHeader",
+    "AdContainer",
+    "AD_Top",
+    "homead",
+    "ad-lead",
+    "ad_banner",
+    "carbonads"
+  ];
+
   // src/storage/local-session-storage.ts
   var LocalSessionStorage = class {
     get(key) {
@@ -98,6 +304,33 @@
       }
       return result;
     }
+    async clearFeedCache() {
+      const hasAsyncGM = typeof GM !== "undefined" && typeof GM.deleteValue === "function" && typeof GM.setValue === "function";
+      const hasSyncGM = typeof GM_deleteValue === "function" && typeof GM_setValue === "function";
+      if (!hasAsyncGM && !hasSyncGM) {
+        throw new Error("GM storage unavailable");
+      }
+      const keys = [...ALL_FEED_CACHE_KEYS];
+      if (hasAsyncGM) {
+        const results = await Promise.allSettled(keys.map((key) => GM.deleteValue(key)));
+        const firstError = results.find((r) => r.status === "rejected");
+        if (firstError && firstError.status === "rejected") {
+          throw firstError.reason;
+        }
+      } else {
+        for (const key of keys) {
+          GM_deleteValue(key);
+        }
+      }
+      const rawGen = await this.get(STORAGE_KEYS.feedGeneration, 0);
+      const nextGen = normalizeFeedGeneration(rawGen) + 1;
+      if (hasAsyncGM) {
+        await GM.setValue(STORAGE_KEYS.feedGeneration, nextGen);
+      } else {
+        GM_setValue(STORAGE_KEYS.feedGeneration, nextGen);
+      }
+      return nextGen;
+    }
   };
   var gmStorageInstance = null;
   function getGMStorage() {
@@ -110,102 +343,6 @@
     return getLocalSessionStorage();
   }
   var getGMSessionStorage = getSessionStorage;
-
-  // src/storage/types.ts
-  function supportsAtomicBatch(storage) {
-    return typeof storage.setMany === "function";
-  }
-  async function storageGetMany(storage, keys) {
-    if (keys.length === 0) {
-      return {};
-    }
-    if (typeof storage.getMany === "function") {
-      return await storage.getMany(keys);
-    }
-    const entries = await Promise.all(
-      keys.map(async (key) => [key, await storage.get(key, void 0)])
-    );
-    const result = {};
-    for (const [key, value] of entries) {
-      if (value !== void 0) {
-        result[key] = value;
-      }
-    }
-    return result;
-  }
-  async function storageSetMany(storage, items) {
-    const entries = Object.entries(items);
-    if (entries.length === 0) {
-      return;
-    }
-    if (typeof storage.setMany === "function") {
-      await storage.setMany(items);
-      return;
-    }
-    await Promise.all(entries.map(([key, value]) => storage.set(key, value)));
-  }
-  var adapterFeedQueues = /* @__PURE__ */ new WeakMap();
-  function enqueueAdapterFeedOp(storage, op) {
-    const prev = adapterFeedQueues.get(storage) ?? Promise.resolve();
-    const next = prev.then(op, op);
-    adapterFeedQueues.set(
-      storage,
-      next.catch(() => {
-      })
-    );
-    return next;
-  }
-  function normalizeFeedGeneration(value) {
-    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
-  }
-  async function storageCommitFeedCache(storage, generationKey, expectedGeneration, items, removeKeys) {
-    if (typeof storage.commitFeedCache === "function") {
-      return await storage.commitFeedCache(expectedGeneration, items, removeKeys);
-    }
-    return enqueueAdapterFeedOp(storage, async () => {
-      const rawGen = await storage.get(generationKey, 0);
-      const currentGen = normalizeFeedGeneration(rawGen);
-      if (expectedGeneration !== null && currentGen !== expectedGeneration) {
-        return { committed: false, generation: currentGen };
-      }
-      const nextGen = currentGen + 1;
-      await storageSetMany(storage, {
-        ...items,
-        [generationKey]: nextGen
-      });
-      if (removeKeys && removeKeys.length > 0) {
-        try {
-          await storage.remove(removeKeys);
-        } catch {
-        }
-      }
-      return { committed: true, generation: nextGen };
-    });
-  }
-  async function storageClearFeedCache(storage, generationKey, keys) {
-    if (typeof storage.clearFeedCache === "function") {
-      return await storage.clearFeedCache(keys);
-    }
-    return enqueueAdapterFeedOp(storage, async () => {
-      const rawGen = await storage.get(generationKey, 0);
-      const nextGen = normalizeFeedGeneration(rawGen) + 1;
-      if (supportsAtomicBatch(storage)) {
-        const invalidation = { [generationKey]: nextGen };
-        for (const key of keys) {
-          invalidation[key] = null;
-        }
-        await storageSetMany(storage, invalidation);
-        try {
-          await storage.remove(keys);
-        } catch {
-        }
-      } else {
-        await storage.remove(keys);
-        await storage.set(generationKey, nextGen);
-      }
-      return nextGen;
-    });
-  }
 
   // src/network/gm-fetch.ts
   function gmFetch(url, timeout = 1e4) {
@@ -320,106 +457,6 @@
     }
     return instance2;
   }
-
-  // src/config/constants.ts
-  var CONFIG = {
-    feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
-    cacheDuration: 48 * 60 * 60 * 1e3,
-    // 48 hours
-    messageDuration: 10 * 60 * 1e3,
-    // 10 minutes
-    pageVisitsBeforeCooldown: 3,
-    // Start cooldown after this many page visits per site
-    maxRetries: 5,
-    retryDelays: [100, 500, 1e3, 2e3, 4e3],
-    // Exponential backoff
-    adblockTimeout: 3e3
-    // 3 seconds timeout for adblock checks
-  };
-  var STORAGE_KEYS = {
-    feedData: "BonusVarsler_FeedData_v1",
-    feedTime: "BonusVarsler_FeedTime_v1",
-    feedServices: "BonusVarsler_Services_v1",
-    hostIndex: "BonusVarsler_HostIndex_v1",
-    hostBloom: "BonusVarsler_HostBloom_v1",
-    feedBucketPrefix: "BonusVarsler_FeedBucket_",
-    feedEtag: "BonusVarsler_FeedEtag_v1",
-    feedGeneration: "BonusVarsler_FeedGen_v1",
-    hiddenSites: "BonusVarsler_HiddenSites",
-    blacklistedSites: "BonusVarsler_BlacklistedSites",
-    theme: "BonusVarsler_Theme",
-    startMinimized: "BonusVarsler_StartMinimized",
-    position: "BonusVarsler_Position",
-    sitePositions: "BonusVarsler_SitePositions",
-    reminderShown: "BonusVarsler_ReminderShown",
-    language: "BonusVarsler_Language",
-    enabledServices: "BonusVarsler_EnabledServices",
-    setupComplete: "BonusVarsler_SetupComplete",
-    setupShowCount: "BonusVarsler_SetupShowCount",
-    spennId: "BonusVarsler_SpennId",
-    version: "BonusVarsler_Version"
-  };
-  var SETTINGS_STORAGE_KEYS = [
-    STORAGE_KEYS.hiddenSites,
-    STORAGE_KEYS.blacklistedSites,
-    STORAGE_KEYS.theme,
-    STORAGE_KEYS.startMinimized,
-    STORAGE_KEYS.position,
-    STORAGE_KEYS.sitePositions,
-    STORAGE_KEYS.enabledServices,
-    STORAGE_KEYS.setupComplete,
-    STORAGE_KEYS.setupShowCount,
-    STORAGE_KEYS.spennId,
-    STORAGE_KEYS.language
-  ];
-  var FEED_BUCKET_COUNT = 32;
-  function getFeedBucketKey(index) {
-    return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
-  }
-  var ALL_FEED_BUCKET_KEYS = Array.from(
-    { length: FEED_BUCKET_COUNT },
-    (_, index) => getFeedBucketKey(index)
-  );
-  var ALL_FEED_CACHE_KEYS = [
-    STORAGE_KEYS.feedData,
-    STORAGE_KEYS.feedTime,
-    STORAGE_KEYS.feedServices,
-    STORAGE_KEYS.hostIndex,
-    STORAGE_KEYS.hostBloom,
-    STORAGE_KEYS.feedEtag,
-    ...ALL_FEED_BUCKET_KEYS
-  ];
-  var LEGACY_KEYS = {
-    feedData_v3: "BonusVarsler_FeedData_v3",
-    feedTime_v3: "BonusVarsler_FeedTime_v3",
-    hostIndex_v3: "BonusVarsler_HostIndex_v3",
-    feedData_v4: "BonusVarsler_FeedData_v4",
-    feedTime_v4: "BonusVarsler_FeedTime_v4",
-    hostIndex_v4: "BonusVarsler_HostIndex_v4"
-  };
-  var CURRENT_VERSION = "10.1";
-  var MESSAGE_SHOWN_KEY_PREFIX = "BonusVarsler_MessageShown_";
-  var PAGE_VISIT_COUNT_PREFIX = "BonusVarsler_PageVisits_";
-  function getMessageShownKey(currentHost, currentPathname = "/") {
-    return `${MESSAGE_SHOWN_KEY_PREFIX}${currentHost}|${currentPathname || "/"}`;
-  }
-  var DEFAULT_POSITION = "bottom-right";
-  var DEFAULT_THEME = "light";
-  var AD_TEST_URLS = [
-    "https://widgets.outbrain.com/outbrain.js",
-    "https://adligature.com/",
-    "https://secure.quantserve.com/quant.js",
-    "https://srvtrck.com/assets/css/LineIcons.css"
-  ];
-  var AD_BANNER_IDS = [
-    "AdHeader",
-    "AdContainer",
-    "AD_Top",
-    "homead",
-    "ad-lead",
-    "ad_banner",
-    "carbonads"
-  ];
 
   // src/config/domain-aliases.ts
   var DOMAIN_ALIASES = {
@@ -627,7 +664,7 @@
         return false;
       }
       try {
-        const storedVersion = preloadedVersion !== void 0 ? preloadedVersion : await this.storage.get(STORAGE_KEYS.version, null);
+        const storedVersion = await this.storage.get(STORAGE_KEYS.version, null);
         if (storedVersion !== CURRENT_VERSION) {
           const legacyData = await storageGetMany(this.storage, [
             STORAGE_KEYS.enabledServices,
@@ -657,16 +694,26 @@
             LEGACY_KEYS.hostIndex_v4,
             STORAGE_KEYS.reminderShown
           ]);
-          const updates = {
-            [STORAGE_KEYS.version]: CURRENT_VERSION
-          };
-          if (isLegacyUser) {
-            updates[STORAGE_KEYS.enabledServices] = ["trumf"];
+          if (supportsAtomicBatch(this.storage)) {
+            const updates = {
+              [STORAGE_KEYS.version]: CURRENT_VERSION
+            };
+            if (isLegacyUser) {
+              updates[STORAGE_KEYS.enabledServices] = ["trumf"];
+            }
+            if (isExistingUser) {
+              updates[STORAGE_KEYS.setupComplete] = true;
+            }
+            await storageSetMany(this.storage, updates);
+          } else {
+            if (isLegacyUser) {
+              await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
+            }
+            if (isExistingUser) {
+              await this.storage.set(STORAGE_KEYS.setupComplete, true);
+            }
+            await this.storage.set(STORAGE_KEYS.version, CURRENT_VERSION);
           }
-          if (isExistingUser) {
-            updates[STORAGE_KEYS.setupComplete] = true;
-          }
-          await storageSetMany(this.storage, updates);
           console.log("[BonusVarsler] Migrated to version", CURRENT_VERSION);
           return true;
         }
@@ -687,7 +734,7 @@
         ]);
         const preloadedVersion = initial[STORAGE_KEYS.version] ?? null;
         const migrated = await this.runMigrations(preloadedVersion);
-        if (!migrated) {
+        if (!migrated && preloadedVersion === CURRENT_VERSION) {
           source = {};
           for (const key of SETTINGS_STORAGE_KEYS) {
             source[key] = initial[key];
@@ -697,7 +744,7 @@
         const hasPreloadedVersion = STORAGE_KEYS.version in source;
         const preloadedVersion = hasPreloadedVersion ? source[STORAGE_KEYS.version] ?? null : void 0;
         const migrated = await this.runMigrations(preloadedVersion);
-        if (migrated) {
+        if (migrated || preloadedVersion !== CURRENT_VERSION) {
           source = void 0;
         }
       }
@@ -1422,7 +1469,8 @@ ${hostList.join("\n")}
             if (responseEtag && responseEtag !== storedEtag) {
               refreshItems[STORAGE_KEYS.feedEtag] = responseEtag;
             }
-            let committed = false;
+            let outcome = "error";
+            let conflictGeneration = capturedGeneration;
             try {
               const commit = await storageCommitFeedCache(
                 this.storage,
@@ -1430,20 +1478,52 @@ ${hostList.join("\n")}
                 capturedGeneration,
                 refreshItems
               );
-              committed = commit.committed;
+              outcome = commit.committed ? "committed" : "conflict";
+              conflictGeneration = commit.generation;
             } catch {
-              committed = true;
+              outcome = "error";
             }
-            if (!committed) {
+            if (outcome !== "committed") {
               const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
               if (newer) {
                 return newer;
+              }
+              if (outcome === "conflict") {
+                const retry = await this.fetcher.fetchFeedConditional(
+                  CONFIG.feedUrl,
+                  void 0,
+                  conflictGeneration
+                );
+                if (retry && !retry.notModified && isValidFeed(retry.feed)) {
+                  if (retry.fromFallback) {
+                    this.updateServicesFromFeed(retry.feed);
+                    return retry.feed;
+                  }
+                  return this.storeAndSliceFeed(
+                    currentHost,
+                    retry.feed,
+                    retry.etag,
+                    conflictGeneration,
+                    isAtomic,
+                    bucketKeys,
+                    dataKeys
+                  );
+                }
+                return null;
               }
             }
             this.updateServicesFromFeed(staleCached);
             return staleCached;
           }
           if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
+            if (conditional.fromFallback) {
+              const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+              if (newer) {
+                return newer;
+              }
+              this.updateServicesFromFeed(conditional.feed);
+              return conditional.feed;
+            }
             return this.storeAndSliceFeed(
               currentHost,
               conditional.feed,
@@ -1499,8 +1579,8 @@ ${hostList.join("\n")}
     async storeAndSliceFeed(currentHost, feed, etag, expectedGeneration, isAtomic, bucketKeys, dataKeys) {
       if (isAtomic) {
         const buckets = partitionMerchantsByBucket(feed.merchants);
-        const committed2 = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
-        if (!committed2) {
+        const status2 = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
+        if (status2 !== "committed") {
           const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
           if (newer) {
             return newer;
@@ -1513,7 +1593,7 @@ ${hostList.join("\n")}
       }
       const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
       const hosts = feed.merchants ? Object.keys(feed.merchants) : [];
-      let committed = true;
+      let status = "error";
       try {
         const result = await storageCommitFeedCache(
           this.storage,
@@ -1526,11 +1606,11 @@ ${hostList.join("\n")}
             [STORAGE_KEYS.feedEtag]: normalizedEtag
           }
         );
-        committed = result.committed;
+        status = result.committed ? "committed" : "conflict";
       } catch {
-        committed = true;
+        status = "error";
       }
-      if (!committed) {
+      if (status !== "committed") {
         const newer = await this.readFreshHostFeed(false, [], dataKeys);
         if (newer) {
           return newer;
@@ -1555,7 +1635,10 @@ ${hostList.join("\n")}
     async cacheFeed(data) {
       if (supportsAtomicBatch(this.storage)) {
         const buckets = partitionMerchantsByBucket(data.merchants ?? {});
-        await this.commitShardedFeed(data, buckets, null, null);
+        const status = await this.commitShardedFeed(data, buckets, null, null);
+        if (status !== "committed") {
+          this.updateServicesFromFeed(data);
+        }
       } else {
         await this.cacheMonolithicFeed(data);
       }
@@ -1563,7 +1646,7 @@ ${hostList.join("\n")}
     async commitShardedFeed(data, buckets, etag = null, expectedGeneration = null) {
       if (!supportsAtomicBatch(this.storage)) {
         await this.cacheMonolithicFeed(data);
-        return true;
+        return "committed";
       }
       try {
         const hosts = data.merchants ? Object.keys(data.merchants) : [];
@@ -1587,11 +1670,11 @@ ${hostList.join("\n")}
         );
         if (result.committed) {
           this.updateServicesFromFeed(data);
+          return "committed";
         }
-        return result.committed;
+        return "conflict";
       } catch {
-        this.updateServicesFromFeed(data);
-        return true;
+        return "error";
       }
     }
     async cacheMonolithicFeed(data) {
@@ -1633,8 +1716,8 @@ ${hostList.join("\n")}
       if (feed && isValidFeed(feed)) {
         if (isAtomic) {
           const buckets = partitionMerchantsByBucket(feed.merchants ?? {});
-          const committed = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
-          if (!committed) {
+          const status = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
+          if (status !== "committed") {
             const newer = await this.getCachedFeed();
             if (newer) {
               return newer;
@@ -1940,7 +2023,14 @@ ${hostList.join("\n")}
       return { status: "blocked" };
     }
     const feedManager = new FeedManager(storage, fetcher);
-    const bloomCheck = useShardedCache && preloaded ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
+    let bloomCheck = useShardedCache && preloaded ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
+    if (bloomCheck === false && !settings.isSetupComplete()) {
+      const freshBloom = await storage.get(STORAGE_KEYS.hostBloom, null);
+      bloomCheck = mightContainHost(freshBloom, currentHost, DOMAIN_ALIASES);
+      if (bloomCheck !== false && preloaded) {
+        preloaded = void 0;
+      }
+    }
     if (bloomCheck === false) {
       return { status: "no-match", settings };
     }
@@ -2016,11 +2106,20 @@ ${hostList.join("\n")}
   function appendToBody(element) {
     if (document.body) {
       document.body.appendChild(element);
-    } else {
-      document.addEventListener("DOMContentLoaded", () => {
-        document.body.appendChild(element);
-      }, { once: true });
+      return () => {
+      };
     }
+    let cancelled = false;
+    const onReady = () => {
+      if (!cancelled && document.body) {
+        document.body.appendChild(element);
+      }
+    };
+    document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    return () => {
+      cancelled = true;
+      document.removeEventListener("DOMContentLoaded", onReady);
+    };
   }
 
   // icons/icon-64.png
@@ -2082,6 +2181,7 @@ ${hostList.join("\n")}
     let isDragging = false;
     let hasMoved = false;
     let wasMidSnap = false;
+    let pendingSnapPosition = null;
     let docListenersAttached = false;
     let snapTimer = null;
     let startX = 0;
@@ -2201,6 +2301,8 @@ ${hostList.join("\n")}
       detachDocumentListeners();
       const shouldSnap = hasMoved || wasMidSnap;
       const didMove = hasMoved;
+      const wasInterruptedSnap = wasMidSnap;
+      const previousSnapPosition = pendingSnapPosition;
       wasMidSnap = false;
       if (!shouldSnap) {
         return;
@@ -2226,8 +2328,10 @@ ${hostList.join("\n")}
       container.classList.add("snapping");
       container.style.transform = `translate3d(${snapDeltaX}px, ${snapDeltaY}px, 0)`;
       clearSnapTimer();
+      pendingSnapPosition = position;
       snapTimer = setTimeout(() => {
         snapTimer = null;
+        pendingSnapPosition = null;
         container.classList.remove("snapping");
         container.style.left = "";
         container.style.top = "";
@@ -2236,7 +2340,7 @@ ${hostList.join("\n")}
         container.style.transform = "";
         container.classList.add(position);
       }, SNAPPING_DURATION_MS);
-      if (didMove) {
+      if (didMove || wasInterruptedSnap && position !== previousSnapPosition) {
         void onPositionChange(position);
       }
     }
@@ -2252,6 +2356,7 @@ ${hostList.join("\n")}
     return function cleanup() {
       isDragging = false;
       wasMidSnap = false;
+      pendingSnapPosition = null;
       clearSnapTimer();
       detachDocumentListeners();
       container.removeEventListener("mousedown", onDragStart);
@@ -2676,13 +2781,14 @@ ${hostList.join("\n")}
     if (settings.getStartMinimized()) {
       container.classList.add("minimized");
     }
-    appendToBody(shadowHost);
+    const cancelMount = appendToBody(shadowHost);
     let draggableCleanup = null;
     let adblockController = null;
     let isClosed = false;
     function closeNotification() {
       if (isClosed) return;
       isClosed = true;
+      cancelMount();
       adblockController?.abort();
       adblockController = null;
       draggableCleanup?.();
@@ -3418,12 +3524,13 @@ ${hostList.join("\n")}
     container.appendChild(header);
     container.appendChild(body);
     shadowRoot.appendChild(container);
-    appendToBody(shadowHost);
+    const cancelMount = appendToBody(shadowHost);
     let draggableCleanup = null;
     let isClosed = false;
     function closeNotification() {
       if (isClosed) return;
       isClosed = true;
+      cancelMount();
       draggableCleanup?.();
       shadowHost.remove();
       document.removeEventListener("keydown", handleKeydown);
@@ -3683,9 +3790,20 @@ ${hostList.join("\n")}
           });
           return;
         }
+        const previousServices = [...result.settings.getEnabledServices()];
         const allServices = Object.values(result.feedManager.getServices()).filter((s) => !s.comingSoon).map((s) => s.id);
         await result.settings.setEnabledServices(allServices);
-        await result.settings.setSetupComplete(true);
+        const storedServices = await storage.get(STORAGE_KEYS.enabledServices, null);
+        const expectedSorted = [...new Set(allServices)].sort((a, b) => a.localeCompare(b));
+        const persistedSorted = Array.isArray(storedServices) ? [...new Set(storedServices.filter((id) => typeof id === "string"))].sort(
+          (a, b) => a.localeCompare(b)
+        ) : null;
+        const servicesPersisted = persistedSorted !== null && persistedSorted.length === expectedSorted.length && persistedSorted.every((id, index) => id === expectedSorted[index]);
+        if (servicesPersisted) {
+          await result.settings.setSetupComplete(true);
+        } else {
+          await result.settings.setEnabledServices(previousServices);
+        }
       }
     }
     const reminderServices = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;

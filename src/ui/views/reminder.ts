@@ -144,7 +144,7 @@ export function createReminderNotification(options: ReminderOptions): HTMLElemen
   shadowRoot.appendChild(container);
 
   // Mount fully assembled shadow tree in a single style/layout pass before focusing
-  appendToBody(shadowHost);
+  const cancelMount = appendToBody(shadowHost);
 
   // Event handlers
   let draggableCleanup: CleanupFunction | null = null;
@@ -153,6 +153,7 @@ export function createReminderNotification(options: ReminderOptions): HTMLElemen
   function closeNotification() {
     if (isClosed) return;
     isClosed = true;
+    cancelMount();
     draggableCleanup?.();
     shadowHost.remove();
     document.removeEventListener("keydown", handleKeydown);

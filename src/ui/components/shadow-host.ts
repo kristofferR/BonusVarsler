@@ -54,13 +54,22 @@ export function injectStyles(shadowRoot: ShadowRoot, css: string): void {
 /**
  * Safely append an element to document.body.
  * At @run-at document-start (userscript), document.body may not exist yet.
+ * Returns a cancel callback that aborts a pending deferred mount if closed before DOMContentLoaded.
  */
-export function appendToBody(element: HTMLElement): void {
+export function appendToBody(element: HTMLElement): () => void {
   if (document.body) {
     document.body.appendChild(element);
-  } else {
-    document.addEventListener("DOMContentLoaded", () => {
-      document.body.appendChild(element);
-    }, { once: true });
+    return () => {};
   }
+  let cancelled = false;
+  const onReady = () => {
+    if (!cancelled && document.body) {
+      document.body.appendChild(element);
+    }
+  };
+  document.addEventListener("DOMContentLoaded", onReady, { once: true });
+  return () => {
+    cancelled = true;
+    document.removeEventListener("DOMContentLoaded", onReady);
+  };
 }

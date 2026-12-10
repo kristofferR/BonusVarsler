@@ -22,6 +22,7 @@ export function makeCornerDraggable(
   let isDragging = false;
   let hasMoved = false;
   let wasMidSnap = false;
+  let pendingSnapPosition: Position | null = null;
   let docListenersAttached = false;
   let snapTimer: ReturnType<typeof setTimeout> | null = null;
   let startX = 0;
@@ -171,6 +172,8 @@ export function makeCornerDraggable(
 
     const shouldSnap = hasMoved || wasMidSnap;
     const didMove = hasMoved;
+    const wasInterruptedSnap = wasMidSnap;
+    const previousSnapPosition = pendingSnapPosition;
     wasMidSnap = false;
 
     // If we didn't actually move (and weren't mid-snap), let click events handle it
@@ -211,8 +214,10 @@ export function makeCornerDraggable(
     // After animation, clear transform & inline offsets and restore class-based corner positioning
     // (Never leave a persistent transform on .container at rest: fixed tooltips depend on it)
     clearSnapTimer();
+    pendingSnapPosition = position;
     snapTimer = setTimeout(() => {
       snapTimer = null;
+      pendingSnapPosition = null;
       container.classList.remove("snapping");
       container.style.left = "";
       container.style.top = "";
@@ -222,8 +227,8 @@ export function makeCornerDraggable(
       container.classList.add(position);
     }, SNAPPING_DURATION_MS);
 
-    // Save position
-    if (didMove) {
+    // Save position whenever moved, or when an interrupted snap resolves to a different corner
+    if (didMove || (wasInterruptedSnap && position !== previousSnapPosition)) {
       void onPositionChange(position);
     }
   }
@@ -245,6 +250,7 @@ export function makeCornerDraggable(
   return function cleanup(): void {
     isDragging = false;
     wasMidSnap = false;
+    pendingSnapPosition = null;
     clearSnapTimer();
     detachDocumentListeners();
     container.removeEventListener("mousedown", onDragStart);

@@ -11,7 +11,7 @@ export interface FetchResponse {
 
 export type ConditionalFeedResult<T> =
   | { notModified: true; etag: string | null }
-  | { notModified: false; feed: T; etag: string | null };
+  | { notModified: false; feed: T; etag: string | null; fromFallback?: boolean };
 
 export interface FetchAdapter {
   /**

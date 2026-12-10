@@ -70,12 +70,18 @@ export class ExtensionFetch implements FetchAdapter {
         feed?: T | null;
         notModified?: boolean;
         etag?: string | null;
+        fromFallback?: boolean;
       } | null;
       if (response?.notModified) {
         return { notModified: true, etag: response.etag ?? etag ?? null };
       }
       if (response?.feed) {
-        return { notModified: false, feed: response.feed, etag: response.etag ?? null };
+        return {
+          notModified: false,
+          feed: response.feed,
+          etag: response.etag ?? null,
+          ...(response.fromFallback ? { fromFallback: true } : {}),
+        };
       }
       return null;
     } catch {

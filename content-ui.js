@@ -29,7 +29,13 @@ async function storageSetMany(storage, items) {
     await storage.setMany(items);
     return;
   }
-  await Promise.all(entries.map(([key, value]) => storage.set(key, value)));
+  const settled2 = await Promise.allSettled(
+    entries.map(([key, value]) => storage.set(key, value))
+  );
+  const firstRejected = settled2.find((r) => r.status === "rejected");
+  if (firstRejected && firstRejected.status === "rejected") {
+    throw firstRejected.reason;
+  }
 }
 var adapterFeedQueues = /* @__PURE__ */ new WeakMap();
 function enqueueAdapterFeedOp(storage, op) {
@@ -71,7 +77,7 @@ async function storageCommitFeedCache(storage, generationKey, expectedGeneration
 }
 async function storageClearFeedCache(storage, generationKey, keys) {
   if (typeof storage.clearFeedCache === "function") {
-    return await storage.clearFeedCache(keys);
+    return await storage.clearFeedCache();
   }
   return enqueueAdapterFeedOp(storage, async () => {
     const rawGen = await storage.get(generationKey, 0);
@@ -89,6 +95,10 @@ async function storageClearFeedCache(storage, generationKey, keys) {
     } else {
       await storage.remove(keys);
       await storage.set(generationKey, nextGen);
+      const persisted = normalizeFeedGeneration(await storage.get(generationKey, 0));
+      if (persisted !== nextGen) {
+        throw new Error("Feed cache generation write did not persist");
+      }
     }
     return nextGen;
   });
@@ -141,7 +151,12 @@ var ExtensionFetch = class {
         return { notModified: true, etag: response.etag ?? etag ?? null };
       }
       if (response?.feed) {
-        return { notModified: false, feed: response.feed, etag: response.etag ?? null };
+        return {
+          notModified: false,
+          feed: response.feed,
+          etag: response.etag ?? null,
+          ...response.fromFallback ? { fromFallback: true } : {}
+        };
       }
       return null;
     } catch {
@@ -610,7 +625,7 @@ var Settings = class {
       return false;
     }
     try {
-      const storedVersion = preloadedVersion !== void 0 ? preloadedVersion : await this.storage.get(STORAGE_KEYS.version, null);
+      const storedVersion = await this.storage.get(STORAGE_KEYS.version, null);
       if (storedVersion !== CURRENT_VERSION) {
         const legacyData = await storageGetMany(this.storage, [
           STORAGE_KEYS.enabledServices,
@@ -640,16 +655,26 @@ var Settings = class {
           LEGACY_KEYS.hostIndex_v4,
           STORAGE_KEYS.reminderShown
         ]);
-        const updates = {
-          [STORAGE_KEYS.version]: CURRENT_VERSION
-        };
-        if (isLegacyUser) {
-          updates[STORAGE_KEYS.enabledServices] = ["trumf"];
+        if (supportsAtomicBatch(this.storage)) {
+          const updates = {
+            [STORAGE_KEYS.version]: CURRENT_VERSION
+          };
+          if (isLegacyUser) {
+            updates[STORAGE_KEYS.enabledServices] = ["trumf"];
+          }
+          if (isExistingUser) {
+            updates[STORAGE_KEYS.setupComplete] = true;
+          }
+          await storageSetMany(this.storage, updates);
+        } else {
+          if (isLegacyUser) {
+            await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
+          }
+          if (isExistingUser) {
+            await this.storage.set(STORAGE_KEYS.setupComplete, true);
+          }
+          await this.storage.set(STORAGE_KEYS.version, CURRENT_VERSION);
         }
-        if (isExistingUser) {
-          updates[STORAGE_KEYS.setupComplete] = true;
-        }
-        await storageSetMany(this.storage, updates);
         console.log("[BonusVarsler] Migrated to version", CURRENT_VERSION);
         return true;
       }
@@ -670,7 +695,7 @@ var Settings = class {
       ]);
       const preloadedVersion = initial[STORAGE_KEYS.version] ?? null;
       const migrated = await this.runMigrations(preloadedVersion);
-      if (!migrated) {
+      if (!migrated && preloadedVersion === CURRENT_VERSION) {
         source = {};
         for (const key of SETTINGS_STORAGE_KEYS) {
           source[key] = initial[key];
@@ -680,7 +705,7 @@ var Settings = class {
       const hasPreloadedVersion = STORAGE_KEYS.version in source;
       const preloadedVersion = hasPreloadedVersion ? source[STORAGE_KEYS.version] ?? null : void 0;
       const migrated = await this.runMigrations(preloadedVersion);
-      if (migrated) {
+      if (migrated || preloadedVersion !== CURRENT_VERSION) {
         source = void 0;
       }
     }
@@ -1334,7 +1359,8 @@ var FeedManager = class {
           if (responseEtag && responseEtag !== storedEtag) {
             refreshItems[STORAGE_KEYS.feedEtag] = responseEtag;
           }
-          let committed = false;
+          let outcome = "error";
+          let conflictGeneration = capturedGeneration;
           try {
             const commit = await storageCommitFeedCache(
               this.storage,
@@ -1342,20 +1368,52 @@ var FeedManager = class {
               capturedGeneration,
               refreshItems
             );
-            committed = commit.committed;
+            outcome = commit.committed ? "committed" : "conflict";
+            conflictGeneration = commit.generation;
           } catch {
-            committed = true;
+            outcome = "error";
           }
-          if (!committed) {
+          if (outcome !== "committed") {
             const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
             if (newer) {
               return newer;
+            }
+            if (outcome === "conflict") {
+              const retry = await this.fetcher.fetchFeedConditional(
+                CONFIG.feedUrl,
+                void 0,
+                conflictGeneration
+              );
+              if (retry && !retry.notModified && isValidFeed(retry.feed)) {
+                if (retry.fromFallback) {
+                  this.updateServicesFromFeed(retry.feed);
+                  return retry.feed;
+                }
+                return this.storeAndSliceFeed(
+                  currentHost,
+                  retry.feed,
+                  retry.etag,
+                  conflictGeneration,
+                  isAtomic,
+                  bucketKeys,
+                  dataKeys
+                );
+              }
+              return null;
             }
           }
           this.updateServicesFromFeed(staleCached);
           return staleCached;
         }
         if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
+          if (conditional.fromFallback) {
+            const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+            if (newer) {
+              return newer;
+            }
+            this.updateServicesFromFeed(conditional.feed);
+            return conditional.feed;
+          }
           return this.storeAndSliceFeed(
             currentHost,
             conditional.feed,
@@ -1411,8 +1469,8 @@ var FeedManager = class {
   async storeAndSliceFeed(currentHost, feed, etag, expectedGeneration, isAtomic, bucketKeys, dataKeys) {
     if (isAtomic) {
       const buckets = partitionMerchantsByBucket(feed.merchants);
-      const committed2 = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
-      if (!committed2) {
+      const status2 = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
+      if (status2 !== "committed") {
         const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
         if (newer) {
           return newer;
@@ -1425,7 +1483,7 @@ var FeedManager = class {
     }
     const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
     const hosts = feed.merchants ? Object.keys(feed.merchants) : [];
-    let committed = true;
+    let status = "error";
     try {
       const result = await storageCommitFeedCache(
         this.storage,
@@ -1438,11 +1496,11 @@ var FeedManager = class {
           [STORAGE_KEYS.feedEtag]: normalizedEtag
         }
       );
-      committed = result.committed;
+      status = result.committed ? "committed" : "conflict";
     } catch {
-      committed = true;
+      status = "error";
     }
-    if (!committed) {
+    if (status !== "committed") {
       const newer = await this.readFreshHostFeed(false, [], dataKeys);
       if (newer) {
         return newer;
@@ -1467,7 +1525,10 @@ var FeedManager = class {
   async cacheFeed(data) {
     if (supportsAtomicBatch(this.storage)) {
       const buckets = partitionMerchantsByBucket(data.merchants ?? {});
-      await this.commitShardedFeed(data, buckets, null, null);
+      const status = await this.commitShardedFeed(data, buckets, null, null);
+      if (status !== "committed") {
+        this.updateServicesFromFeed(data);
+      }
     } else {
       await this.cacheMonolithicFeed(data);
     }
@@ -1475,7 +1536,7 @@ var FeedManager = class {
   async commitShardedFeed(data, buckets, etag = null, expectedGeneration = null) {
     if (!supportsAtomicBatch(this.storage)) {
       await this.cacheMonolithicFeed(data);
-      return true;
+      return "committed";
     }
     try {
       const hosts = data.merchants ? Object.keys(data.merchants) : [];
@@ -1499,11 +1560,11 @@ var FeedManager = class {
       );
       if (result.committed) {
         this.updateServicesFromFeed(data);
+        return "committed";
       }
-      return result.committed;
+      return "conflict";
     } catch {
-      this.updateServicesFromFeed(data);
-      return true;
+      return "error";
     }
   }
   async cacheMonolithicFeed(data) {
@@ -1545,8 +1606,8 @@ var FeedManager = class {
     if (feed && isValidFeed(feed)) {
       if (isAtomic) {
         const buckets = partitionMerchantsByBucket(feed.merchants ?? {});
-        const committed = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
-        if (!committed) {
+        const status = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
+        if (status !== "committed") {
           const newer = await this.getCachedFeed();
           if (newer) {
             return newer;
@@ -1852,7 +1913,14 @@ async function initialize(adapters, currentHost, currentPathname = "/", prefetch
     return { status: "blocked" };
   }
   const feedManager = new FeedManager(storage, fetcher);
-  const bloomCheck = useShardedCache && preloaded ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
+  let bloomCheck = useShardedCache && preloaded ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
+  if (bloomCheck === false && !settings.isSetupComplete()) {
+    const freshBloom = await storage.get(STORAGE_KEYS.hostBloom, null);
+    bloomCheck = mightContainHost(freshBloom, currentHost, DOMAIN_ALIASES);
+    if (bloomCheck !== false && preloaded) {
+      preloaded = void 0;
+    }
+  }
   if (bloomCheck === false) {
     return { status: "no-match", settings };
   }
@@ -1928,11 +1996,20 @@ function injectStyles(shadowRoot, css) {
 function appendToBody(element) {
   if (document.body) {
     document.body.appendChild(element);
-  } else {
-    document.addEventListener("DOMContentLoaded", () => {
-      document.body.appendChild(element);
-    }, { once: true });
+    return () => {
+    };
   }
+  let cancelled = false;
+  const onReady = () => {
+    if (!cancelled && document.body) {
+      document.body.appendChild(element);
+    }
+  };
+  document.addEventListener("DOMContentLoaded", onReady, { once: true });
+  return () => {
+    cancelled = true;
+    document.removeEventListener("DOMContentLoaded", onReady);
+  };
 }
 
 // icons/icon-64.png
@@ -1994,6 +2071,7 @@ function makeCornerDraggable(container, onPositionChange) {
   let isDragging = false;
   let hasMoved = false;
   let wasMidSnap = false;
+  let pendingSnapPosition = null;
   let docListenersAttached = false;
   let snapTimer = null;
   let startX = 0;
@@ -2113,6 +2191,8 @@ function makeCornerDraggable(container, onPositionChange) {
     detachDocumentListeners();
     const shouldSnap = hasMoved || wasMidSnap;
     const didMove = hasMoved;
+    const wasInterruptedSnap = wasMidSnap;
+    const previousSnapPosition = pendingSnapPosition;
     wasMidSnap = false;
     if (!shouldSnap) {
       return;
@@ -2138,8 +2218,10 @@ function makeCornerDraggable(container, onPositionChange) {
     container.classList.add("snapping");
     container.style.transform = `translate3d(${snapDeltaX}px, ${snapDeltaY}px, 0)`;
     clearSnapTimer();
+    pendingSnapPosition = position;
     snapTimer = setTimeout(() => {
       snapTimer = null;
+      pendingSnapPosition = null;
       container.classList.remove("snapping");
       container.style.left = "";
       container.style.top = "";
@@ -2148,7 +2230,7 @@ function makeCornerDraggable(container, onPositionChange) {
       container.style.transform = "";
       container.classList.add(position);
     }, SNAPPING_DURATION_MS);
-    if (didMove) {
+    if (didMove || wasInterruptedSnap && position !== previousSnapPosition) {
       void onPositionChange(position);
     }
   }
@@ -2164,6 +2246,7 @@ function makeCornerDraggable(container, onPositionChange) {
   return function cleanup() {
     isDragging = false;
     wasMidSnap = false;
+    pendingSnapPosition = null;
     clearSnapTimer();
     detachDocumentListeners();
     container.removeEventListener("mousedown", onDragStart);
@@ -2588,13 +2671,14 @@ function createNotification(options) {
   if (settings.getStartMinimized()) {
     container.classList.add("minimized");
   }
-  appendToBody(shadowHost);
+  const cancelMount = appendToBody(shadowHost);
   let draggableCleanup = null;
   let adblockController = null;
   let isClosed = false;
   function closeNotification() {
     if (isClosed) return;
     isClosed = true;
+    cancelMount();
     adblockController?.abort();
     adblockController = null;
     draggableCleanup?.();
@@ -3330,12 +3414,13 @@ function createReminderNotification(options) {
   container.appendChild(header);
   container.appendChild(body);
   shadowRoot.appendChild(container);
-  appendToBody(shadowHost);
+  const cancelMount = appendToBody(shadowHost);
   let draggableCleanup = null;
   let isClosed = false;
   function closeNotification() {
     if (isClosed) return;
     isClosed = true;
+    cancelMount();
     draggableCleanup?.();
     shadowHost.remove();
     document.removeEventListener("keydown", handleKeydown);

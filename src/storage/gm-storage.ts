@@ -3,6 +3,8 @@
  */
 
 import type { StorageAdapter } from "./types.js";
+import { normalizeFeedGeneration } from "./types.js";
+import { ALL_FEED_CACHE_KEYS, STORAGE_KEYS } from "../config/constants.js";
 import { LocalSessionStorage, getLocalSessionStorage } from "./local-session-storage.js";
 
 // GM API declarations
@@ -73,6 +75,41 @@ export class GMStorage implements StorageAdapter {
       }
     }
     return result;
+  }
+
+  async clearFeedCache(): Promise<number> {
+    const hasAsyncGM =
+      typeof GM !== "undefined" &&
+      typeof GM.deleteValue === "function" &&
+      typeof GM.setValue === "function";
+    const hasSyncGM =
+      typeof GM_deleteValue === "function" && typeof GM_setValue === "function";
+
+    if (!hasAsyncGM && !hasSyncGM) {
+      throw new Error("GM storage unavailable");
+    }
+
+    const keys = [...ALL_FEED_CACHE_KEYS];
+    if (hasAsyncGM) {
+      const results = await Promise.allSettled(keys.map((key) => GM.deleteValue(key)));
+      const firstError = results.find((r) => r.status === "rejected");
+      if (firstError && firstError.status === "rejected") {
+        throw firstError.reason;
+      }
+    } else {
+      for (const key of keys) {
+        GM_deleteValue(key);
+      }
+    }
+
+    const rawGen = await this.get<unknown>(STORAGE_KEYS.feedGeneration, 0);
+    const nextGen = normalizeFeedGeneration(rawGen) + 1;
+    if (hasAsyncGM) {
+      await GM.setValue(STORAGE_KEYS.feedGeneration, nextGen);
+    } else {
+      GM_setValue(STORAGE_KEYS.feedGeneration, nextGen);
+    }
+    return nextGen;
   }
 }
 

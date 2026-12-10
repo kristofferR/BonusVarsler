@@ -213,6 +213,7 @@ describe("manifest, AMO notes, and extension packaging", () => {
     expect(war?.resources).toContain("_locales/*/*.json");
     expect(war?.resources).toContain("content-ui.js");
     expect(war?.use_dynamic_url).toBeUndefined();
+    expect(manifest.browser_specific_settings?.gecko?.strict_min_version).toBe("146.0");
   });
 
   test("publish-amo.ts APPROVAL_NOTES documents both content.js and content-ui.js", () => {
