@@ -8,30 +8,18 @@ import { storageGetMany, storageSetMany } from "../storage/types.js";
 import type { Position, Theme } from "../config/constants.js";
 import {
   ALL_FEED_BUCKET_KEYS,
+  SETTINGS_STORAGE_KEYS,
   STORAGE_KEYS,
   LEGACY_KEYS,
   CURRENT_VERSION,
   DEFAULT_POSITION,
   DEFAULT_THEME,
 } from "../config/constants.js";
+export { SETTINGS_STORAGE_KEYS };
 import { getDefaultEnabledServices } from "../config/services.js";
 
 // Maximum number of site-specific positions to store (to prevent unbounded growth)
 const MAX_SITE_POSITIONS = 100;
-
-export const SETTINGS_STORAGE_KEYS = [
-  STORAGE_KEYS.hiddenSites,
-  STORAGE_KEYS.blacklistedSites,
-  STORAGE_KEYS.theme,
-  STORAGE_KEYS.startMinimized,
-  STORAGE_KEYS.position,
-  STORAGE_KEYS.sitePositions,
-  STORAGE_KEYS.enabledServices,
-  STORAGE_KEYS.setupComplete,
-  STORAGE_KEYS.setupShowCount,
-  STORAGE_KEYS.spennId,
-  STORAGE_KEYS.language,
-] as const;
 
 export interface SettingsCache {
   hiddenSites: Set<string>;

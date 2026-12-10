@@ -18,18 +18,16 @@ const BUILD_DIR = "dist";
 
 const EXTENSION_FILES = [
   "content.js",
+  "content-ui.js",
   "background.js",
   "options.html",
   "options.js",
   "options.css",
-  "icon.png",
   "icons/icon-16.png",
   "icons/icon-32.png",
   "icons/icon-48.png",
   "icons/icon-128.png",
   "icons/icon-256.png",
-  "_locales",
-  "data",
 ];
 
 const SUPPORTED_LOCALES = ["no", "en", "sv", "da", "fr", "es"];
@@ -57,6 +55,46 @@ function copyRecursive(src, dest) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(src, dest);
   }
+}
+
+function copyLocalesCompact(srcDir, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const child of fs.readdirSync(srcDir)) {
+    const srcPath = path.join(srcDir, child);
+    const destPath = path.join(destDir, child);
+    const stat = fs.statSync(srcPath);
+    if (stat.isDirectory()) {
+      copyLocalesCompact(srcPath, destPath);
+    } else if (child.endsWith(".json")) {
+      const parsed = JSON.parse(fs.readFileSync(srcPath, "utf8"));
+      fs.writeFileSync(destPath, JSON.stringify(parsed));
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+const REQUIRED_EXTENSION_FILES = ["content.js", "content-ui.js"];
+
+function copyPackageFiles(destDir, compactSitelistJson) {
+  for (const required of REQUIRED_EXTENSION_FILES) {
+    if (!fs.existsSync(required)) {
+      throw new Error(`Required build artifact missing: ${required}`);
+    }
+  }
+
+  for (const file of EXTENSION_FILES) {
+    if (!fs.existsSync(file)) continue;
+    copyRecursive(file, path.join(destDir, file));
+  }
+
+  if (fs.existsSync("_locales")) {
+    copyLocalesCompact("_locales", path.join(destDir, "_locales"));
+  }
+
+  const dataDir = path.join(destDir, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, "sitelist.json"), compactSitelistJson);
 }
 
 // ===================
@@ -99,7 +137,7 @@ function createManifest(platform) {
   return manifest;
 }
 
-function createPackages() {
+function createPackages(compactSitelistJson) {
   console.log("\n📦 Creating extension packages...");
 
   // Clean and create build directory
@@ -116,10 +154,7 @@ function createPackages() {
   const firefoxDir = path.join(BUILD_DIR, "firefox");
   fs.mkdirSync(firefoxDir, { recursive: true });
 
-  for (const file of EXTENSION_FILES) {
-    if (!fs.existsSync(file)) continue;
-    copyRecursive(file, path.join(firefoxDir, file));
-  }
+  copyPackageFiles(firefoxDir, compactSitelistJson);
   fs.writeFileSync(
     path.join(firefoxDir, "manifest.json"),
     JSON.stringify(createManifest("firefox"), null, 2)
@@ -133,10 +168,7 @@ function createPackages() {
   const chromeDir = path.join(BUILD_DIR, "chrome");
   fs.mkdirSync(chromeDir, { recursive: true });
 
-  for (const file of EXTENSION_FILES) {
-    if (!fs.existsSync(file)) continue;
-    copyRecursive(file, path.join(chromeDir, file));
-  }
+  copyPackageFiles(chromeDir, compactSitelistJson);
   fs.writeFileSync(
     path.join(chromeDir, "manifest.json"),
     JSON.stringify(createManifest("chrome"), null, 2)
@@ -212,21 +244,18 @@ async function main() {
     }
 
     // Copy to root sitelist.json (used for GitHub CDN fallback)
-    fs.writeFileSync("sitelist.json", JSON.stringify(sitelist));
+    const compactSitelistJson = JSON.stringify(sitelist);
+    fs.writeFileSync("sitelist.json", compactSitelistJson);
 
-    // Bundle TypeScript source
+    // Bundle TypeScript source (abort packaging if bundling fails)
     console.log("\n📦 Bundling TypeScript source...\n");
-    try {
-      execSync("bun run scripts/bundle.ts", { stdio: "inherit" });
-    } catch (error) {
-      console.error("   ⚠ TypeScript bundling failed, continuing with existing content.js");
-    }
+    execSync("bun run scripts/bundle.ts", { stdio: "inherit" });
 
     // Update .gitignore
     updateGitignore();
 
     // Create packages
-    createPackages();
+    createPackages(compactSitelistJson);
   } catch (error) {
     console.error("\n❌ Build failed:", error.message);
     process.exit(1);

@@ -38,6 +38,20 @@ export const STORAGE_KEYS = {
   version: "BonusVarsler_Version",
 } as const;
 
+export const SETTINGS_STORAGE_KEYS = [
+  STORAGE_KEYS.hiddenSites,
+  STORAGE_KEYS.blacklistedSites,
+  STORAGE_KEYS.theme,
+  STORAGE_KEYS.startMinimized,
+  STORAGE_KEYS.position,
+  STORAGE_KEYS.sitePositions,
+  STORAGE_KEYS.enabledServices,
+  STORAGE_KEYS.setupComplete,
+  STORAGE_KEYS.setupShowCount,
+  STORAGE_KEYS.spennId,
+  STORAGE_KEYS.language,
+] as const;
+
 // Number of sharded merchant buckets in local storage
 export const FEED_BUCKET_COUNT = 32;
 

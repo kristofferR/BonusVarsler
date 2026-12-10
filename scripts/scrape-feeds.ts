@@ -587,6 +587,31 @@ function formatSasBonusDescription(
   return `${formatSasPoints(points)} poeng${levelPointsText} / 100 kr`;
 }
 
+export function normalizeCashbackDescription(description: string): string {
+  return description.replace(/\s+/g, " ").trim();
+}
+
+export function resolveSpennOfferClickthroughUrl(
+  clickthroughUrl: string | undefined,
+  urlName: string,
+  serviceTemplateUrl: string | undefined
+): string | undefined {
+  if (!clickthroughUrl) {
+    return undefined;
+  }
+
+  if (
+    serviceTemplateUrl &&
+    serviceTemplateUrl.includes("{urlName}") &&
+    clickthroughUrl ===
+      serviceTemplateUrl.replace("{urlName}", encodeURIComponent(urlName))
+  ) {
+    return undefined;
+  }
+
+  return clickthroughUrl;
+}
+
 /**
  * Normalize a store name for matching across services
  */
@@ -1005,7 +1030,9 @@ async function scrapeTrumf(page: Page): Promise<ScrapedMerchant[]> {
       const cashbackMatch = allText.match(
         /(\d+[,.]?\d*\s*%|Opptil\s+\d+[,.]?\d*\s*%|\d+\s*kr)/i
       );
-      const cashbackDescription = cashbackMatch ? cashbackMatch[0].trim() : "";
+      const cashbackDescription = cashbackMatch
+        ? cashbackMatch[0].replace(/\s+/g, " ").trim()
+        : "";
 
       if (name) {
         results.push({ name, cashbackDescription, slug });
@@ -4170,7 +4197,9 @@ async function main() {
     merchants[hostname].offers.push({
       serviceId: "trumf",
       urlName: slug,
-      cashbackDescription: merchant.cashbackDescription,
+      cashbackDescription: normalizeCashbackDescription(
+        merchant.cashbackDescription
+      ),
     });
   }
 
@@ -4853,6 +4882,13 @@ async function main() {
 
   console.log(`  OPRA: ${opraMapped} offers mapped`);
 
+  // Load services from canonical source (data/services.json) so offer shaping
+  // (e.g. omitting redundant Spenn clickthroughUrl templates) stays in sync with output
+  const servicesJsonPath = join(import.meta.dir, "..", "data", "services.json");
+  const servicesJson: Record<string, ServiceDefinition> = JSON.parse(
+    await readFile(servicesJsonPath, "utf-8")
+  );
+
   // Process Spenn merchants
   let spennMapped = 0;
   for (const merchant of spennMerchants) {
@@ -4886,11 +4922,16 @@ async function main() {
         (o.matchPathPrefix ?? null) === spennPathPrefix
     );
     if (!hasSpennOffer) {
+      const clickthroughUrl = resolveSpennOfferClickthroughUrl(
+        merchant.clickthroughUrl,
+        merchant.slug,
+        servicesJson.spenn?.clickthroughUrl
+      );
       merchants[merchantKey].offers.push({
         serviceId: "spenn",
         urlName: merchant.slug,
         cashbackDescription: merchant.cashbackDescription,
-        ...(merchant.clickthroughUrl && { clickthroughUrl: merchant.clickthroughUrl }),
+        ...(clickthroughUrl && { clickthroughUrl }),
         ...(merchant.matchPathPrefix && { matchPathPrefix: merchant.matchPathPrefix }),
       });
       spennMapped++;
@@ -4927,12 +4968,6 @@ async function main() {
   // ===================
   // Step 7: Write updated sitelist.json
   // ===================
-  // Load services from canonical source (data/services.json)
-  const servicesJsonPath = join(import.meta.dir, "..", "data", "services.json");
-  const servicesJson: Record<string, ServiceDefinition> = JSON.parse(
-    await readFile(servicesJsonPath, "utf-8")
-  );
-
   // Build services section: include all non-comingSoon services with feed-relevant fields
   const services: Record<string, Partial<ServiceDefinition>> = {};
   for (const [id, svc] of Object.entries(servicesJson)) {
@@ -5136,4 +5171,6 @@ async function main() {
   console.log("\nDone! Updated data/sitelist.json");
 }
 
-main().catch(console.error);
+if (import.meta.main) {
+  main().catch(console.error);
+}

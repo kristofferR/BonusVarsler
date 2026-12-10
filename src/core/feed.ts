@@ -21,9 +21,9 @@ import {
   buildHostBloom,
   getCandidateBucketIndices,
   getCandidateBucketKeys,
-  getOwnAlias,
-  stripWww,
 } from "./host-filter.js";
+import { checkHostIndexValue } from "./page-gate.js";
+export { checkHostIndexValue };
 
 /**
  * Merchant offer from a specific service
@@ -359,60 +359,6 @@ export class FeedManager {
 
     return null;
   }
-}
-
-/**
- * Check a raw hostIndex value (either compact "\n"-delimited string or legacy string[])
- * without allocating a Set. Returns null when the value is not a usable index.
- */
-export function checkHostIndexValue(
-  hostIndex: unknown,
-  currentHost: string,
-  domainAliases: Record<string, string>
-): boolean | null {
-  let has: (candidate: string) => boolean;
-
-  if (typeof hostIndex === "string") {
-    if (hostIndex.length < 2 || !hostIndex.startsWith("\n") || !hostIndex.endsWith("\n")) {
-      return null;
-    }
-    has = (candidate: string) => hostIndex.includes(`\n${candidate}\n`);
-  } else if (Array.isArray(hostIndex)) {
-    has = (candidate: string) => hostIndex.includes(candidate);
-  } else {
-    return null;
-  }
-
-  const lower = currentHost.toLowerCase();
-  const noWww = stripWww(lower);
-  const withWww = "www." + noWww;
-
-  if (has(noWww) || has(withWww)) {
-    return true;
-  }
-  if (currentHost !== lower && has(currentHost)) {
-    return true;
-  }
-
-  const aliasedHost =
-    getOwnAlias(domainAliases, currentHost) ??
-    (lower !== currentHost ? getOwnAlias(domainAliases, lower) : undefined);
-  if (aliasedHost) {
-    const aliasNoWww = stripWww(aliasedHost);
-    if (has(aliasedHost) || has(aliasNoWww) || has("www." + aliasNoWww)) {
-      return true;
-    }
-  }
-
-  const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : undefined;
-  if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
-    const aliasNoWww = stripWww(aliasedNoWww);
-    if (has(aliasedNoWww) || has(aliasNoWww) || has("www." + aliasNoWww)) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 /**
