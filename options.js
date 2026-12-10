@@ -74,7 +74,7 @@ const SERVICES_FALLBACK = {
 // Mutate this registry in place so Object.keys(SERVICES) keeps fallback order.
 let SERVICES = { ...SERVICES_FALLBACK };
 
-// Storage keys
+// Storage keys (keep in sync with src/config/constants.ts)
 const KEYS = {
   hiddenSites: "BonusVarsler_HiddenSites",
   blacklistedSites: "BonusVarsler_BlacklistedSites",
@@ -84,22 +84,45 @@ const KEYS = {
   sitePositions: "BonusVarsler_SitePositions",
   feedData: "BonusVarsler_FeedData_v1",
   feedTime: "BonusVarsler_FeedTime_v1",
+  feedServices: "BonusVarsler_Services_v1",
   hostIndex: "BonusVarsler_HostIndex_v1",
+  hostBloom: "BonusVarsler_HostBloom_v1",
+  feedBucketPrefix: "BonusVarsler_FeedBucket_",
   language: "BonusVarsler_Language",
   enabledServices: "BonusVarsler_EnabledServices",
   spennId: "BonusVarsler_SpennId",
 };
 
-// Messages cache
-let messages = {};
-let currentLang = "no";
+const FEED_BUCKET_COUNT = 32;
+const ALL_FEED_BUCKET_KEYS = Array.from(
+  { length: FEED_BUCKET_COUNT },
+  (_, index) => `${KEYS.feedBucketPrefix}${index}`
+);
 
-// Load messages for a specific language
+// Messages cache & state
+let messages = {};
+const messagesByLang = new Map();
+let currentLang = "no";
+let statusTimeoutId = null;
+let languageSwitchSeq = 0;
+let servicesRenderSeq = 0;
+let servicesEditSeq = 0;
+let latestEditedServices = null;
+
+// Load messages for a specific language (memoized per language)
 async function loadMessages(lang) {
+  if (messagesByLang.has(lang)) {
+    return messagesByLang.get(lang);
+  }
   try {
     const url = browser.runtime.getURL(`_locales/${lang}/messages.json`);
     const response = await fetch(url);
-    return await response.json();
+    if (!response.ok) {
+      return {};
+    }
+    const loaded = await response.json();
+    messagesByLang.set(lang, loaded);
+    return loaded;
   } catch {
     return {};
   }
@@ -114,17 +137,18 @@ function i18n(messageName, substitutions) {
 
   let msg = entry.message;
 
-  // Handle substitutions
+  // Handle substitutions without per-call RegExp compilation
   if (substitutions !== undefined) {
     const subs = Array.isArray(substitutions) ? substitutions : [substitutions];
     subs.forEach((sub, index) => {
+      const replacement = String(sub);
       const placeholder = `$${index + 1}`;
-      msg = msg.replace(placeholder, sub);
+      msg = msg.replace(placeholder, () => replacement);
       // Also handle named placeholders
       if (entry.placeholders) {
         for (const [name, config] of Object.entries(entry.placeholders)) {
           if (config.content === placeholder) {
-            msg = msg.replace(new RegExp(`\\$${name.toUpperCase()}\\$`, "g"), sub);
+            msg = msg.replaceAll(`$${name.toUpperCase()}$`, () => replacement);
           }
         }
       }
@@ -134,46 +158,57 @@ function i18n(messageName, substitutions) {
   return msg;
 }
 
-// Translate all elements with data-i18n attributes
+// Translate all elements with data-i18n* attributes in a single DOM pass
 function translatePage() {
-  // Translate text content
-  document.querySelectorAll("[data-i18n]").forEach((el) => {
-    const key = el.getAttribute("data-i18n");
-    const message = i18n(key);
-    if (message && message !== key) {
-      el.textContent = message;
-    }
-  });
+  const elements = document.querySelectorAll(
+    "[data-i18n], [data-i18n-title], [data-i18n-aria], [data-i18n-placeholder]"
+  );
 
-  // Translate titles
-  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-    const key = el.getAttribute("data-i18n-title");
-    const message = i18n(key);
-    if (message && message !== key) {
-      el.title = message;
+  elements.forEach((el) => {
+    const textKey = el.getAttribute("data-i18n");
+    if (textKey) {
+      const message = i18n(textKey);
+      if (message && message !== textKey) {
+        el.textContent = message;
+      }
     }
-  });
 
-  // Translate aria-labels
-  document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
-    const key = el.getAttribute("data-i18n-aria");
-    const message = i18n(key);
-    if (message && message !== key) {
-      el.setAttribute("aria-label", message);
+    const titleKey = el.getAttribute("data-i18n-title");
+    if (titleKey) {
+      const message = i18n(titleKey);
+      if (message && message !== titleKey) {
+        el.title = message;
+      }
     }
-  });
 
-  // Translate placeholders
-  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
-    const key = el.getAttribute("data-i18n-placeholder");
-    const message = i18n(key);
-    if (message && message !== key) {
-      el.placeholder = message;
+    const ariaKey = el.getAttribute("data-i18n-aria");
+    if (ariaKey) {
+      const message = i18n(ariaKey);
+      if (message && message !== ariaKey) {
+        el.setAttribute("aria-label", message);
+      }
+    }
+
+    const placeholderKey = el.getAttribute("data-i18n-placeholder");
+    if (placeholderKey) {
+      const message = i18n(placeholderKey);
+      if (message && message !== placeholderKey) {
+        el.placeholder = message;
+      }
     }
   });
 
   // Update page title
   document.title = i18n("optionsTitle");
+}
+
+// Get multiple values from storage in a single IPC
+async function getValues(keys) {
+  try {
+    return (await browser.storage.local.get(keys)) || {};
+  } catch {
+    return {};
+  }
 }
 
 // Get value from storage
@@ -205,8 +240,12 @@ function showStatus(message) {
   }
   statusEl.textContent = message;
   statusEl.classList.add("visible");
-  setTimeout(() => {
+  if (statusTimeoutId !== null) {
+    clearTimeout(statusTimeoutId);
+  }
+  statusTimeoutId = setTimeout(() => {
     statusEl.classList.remove("visible");
+    statusTimeoutId = null;
   }, 2000);
 }
 
@@ -218,7 +257,7 @@ function showStatus(message) {
  * are updated, the page is retranslated, the services UI is reinitialized, and a save status
  * message is shown. Clicks that select the already-active language are ignored.
  */
-async function initLanguage() {
+function initLanguage() {
   const buttons = document.querySelectorAll("#language-buttons .theme-btn");
 
   buttons.forEach((btn) => {
@@ -230,22 +269,28 @@ async function initLanguage() {
       const newLang = btn.dataset.lang;
       if (newLang === currentLang) return;
 
+      const switchSeq = ++languageSwitchSeq;
       buttons.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
+      currentLang = newLang;
 
       await setValue(KEYS.language, newLang);
-      currentLang = newLang;
-      messages = await loadMessages(newLang);
+      const nextMessages = await loadMessages(newLang);
+      if (switchSeq !== languageSwitchSeq) return;
+
+      messages = nextMessages;
       translatePage();
       await initServices();
+      if (switchSeq !== languageSwitchSeq) return;
+
       showStatus(i18n("languageSaved"));
     });
   });
 }
 
 // Initialize theme buttons
-async function initTheme() {
-  const currentTheme = await getValue(KEYS.theme, "light");
+function initTheme(initialTheme) {
+  const currentTheme = initialTheme !== undefined ? initialTheme : "light";
   const buttons = document.querySelectorAll("#theme-buttons .theme-btn");
 
   buttons.forEach((btn) => {
@@ -263,8 +308,9 @@ async function initTheme() {
 }
 
 // Initialize start minimized toggle
-async function initStartMinimized() {
-  const startMinimized = await getValue(KEYS.startMinimized, true);
+function initStartMinimized(initialStartMinimized) {
+  const startMinimized =
+    initialStartMinimized !== undefined ? Boolean(initialStartMinimized) : true;
   const toggle = document.getElementById("start-minimized");
 
   if (startMinimized) {
@@ -279,8 +325,8 @@ async function initStartMinimized() {
 }
 
 // Initialize position buttons
-async function initPosition() {
-  const currentPosition = await getValue(KEYS.position, "bottom-right");
+function initPosition(initialPosition) {
+  const currentPosition = initialPosition !== undefined ? initialPosition : "bottom-right";
   const buttons = document.querySelectorAll("#position-buttons .position-btn");
 
   buttons.forEach((btn) => {
@@ -298,14 +344,14 @@ async function initPosition() {
 }
 
 // Initialize hidden sites
-async function initHiddenSites() {
-  const hiddenSites = await getValue(KEYS.hiddenSites, []);
+function initHiddenSites(initialHiddenSites) {
+  const hiddenSites = Array.isArray(initialHiddenSites) ? [...initialHiddenSites] : [];
   const container = document.getElementById("hidden-sites-container");
   const list = document.getElementById("hidden-sites-list");
   const actions = document.getElementById("hidden-sites-actions");
 
   function render() {
-    list.innerHTML = "";
+    list.textContent = "";
 
     if (hiddenSites.length === 0) {
       container.style.display = "block";
@@ -316,6 +362,7 @@ async function initHiddenSites() {
     container.style.display = "none";
     actions.style.display = "block";
 
+    const fragment = document.createDocumentFragment();
     hiddenSites.forEach((site, index) => {
       const item = document.createElement("div");
       item.className = "hidden-site-item";
@@ -337,8 +384,9 @@ async function initHiddenSites() {
 
       item.appendChild(name);
       item.appendChild(removeBtn);
-      list.appendChild(item);
+      fragment.appendChild(item);
     });
+    list.appendChild(fragment);
   }
 
   render();
@@ -355,9 +403,10 @@ async function initHiddenSites() {
 }
 
 // Initialize blacklisted sites
-async function initBlacklistedSites() {
-  const storedBlacklist = await getValue(KEYS.blacklistedSites, []);
-  const blacklistedSites = Array.isArray(storedBlacklist) ? storedBlacklist : [];
+async function initBlacklistedSites(initialBlacklistedSites) {
+  const blacklistedSites = Array.isArray(initialBlacklistedSites)
+    ? [...initialBlacklistedSites]
+    : [];
   const container = document.getElementById("blacklist-container");
   const list = document.getElementById("blacklist-list");
   const actions = document.getElementById("blacklist-actions");
@@ -394,7 +443,7 @@ async function initBlacklistedSites() {
   }
 
   function render() {
-    list.innerHTML = "";
+    list.textContent = "";
 
     if (blacklistedSites.length === 0) {
       container.style.display = "block";
@@ -405,6 +454,7 @@ async function initBlacklistedSites() {
     container.style.display = "none";
     actions.style.display = "block";
 
+    const fragment = document.createDocumentFragment();
     blacklistedSites.forEach((site, index) => {
       const item = document.createElement("div");
       item.className = "blacklist-item";
@@ -426,8 +476,9 @@ async function initBlacklistedSites() {
 
       item.appendChild(name);
       item.appendChild(removeBtn);
-      list.appendChild(item);
+      fragment.appendChild(item);
     });
+    list.appendChild(fragment);
   }
 
   render();
@@ -477,24 +528,33 @@ async function initBlacklistedSites() {
  *
  * Renders services in the merged SERVICES insertion order, preferring a per-service i18n name with a fallback to the service's `name`. Persists the list of enabled services to storage when changed and prevents disabling all non-"coming soon" services by reverting the last uncheck and showing a status message.
  */
-async function initServices() {
+async function initServices(initialEnabledServices) {
   const container = document.getElementById("services-list");
   if (!container) return;
-  container.textContent = "";
+
+  const renderSeq = ++servicesRenderSeq;
+  const editSeqBeforeRead = servicesEditSeq;
 
   // Get default enabled services
   const defaultEnabled = Object.values(SERVICES)
     .filter((s) => s.defaultEnabled)
     .map((s) => s.id);
 
-  // Load enabled services from storage
-  let enabledServices = await getValue(KEYS.enabledServices, null);
-  if (!enabledServices) {
-    enabledServices = defaultEnabled;
+  // Use the batched startup value when supplied; otherwise reload fresh from storage
+  let storedEnabled =
+    initialEnabledServices !== undefined
+      ? initialEnabledServices
+      : await getValue(KEYS.enabledServices, null);
+  if (renderSeq !== servicesRenderSeq) return;
+  if (servicesEditSeq !== editSeqBeforeRead && Array.isArray(latestEditedServices)) {
+    storedEnabled = latestEditedServices;
   }
+
+  const enabledServices = Array.isArray(storedEnabled) ? storedEnabled : defaultEnabled;
 
   // Service order follows the merged service registry insertion order.
   const serviceOrder = Object.keys(SERVICES);
+  const fragment = document.createDocumentFragment();
 
   // Create checkbox for each service
   serviceOrder.forEach((serviceId) => {
@@ -538,7 +598,7 @@ async function initServices() {
 
     row.appendChild(checkbox);
     row.appendChild(label);
-    container.appendChild(row);
+    fragment.appendChild(row);
 
     // Handle checkbox change
     checkbox.addEventListener("change", async () => {
@@ -562,17 +622,21 @@ async function initServices() {
         .filter((cb) => cb.checked)
         .map((cb) => cb.id.replace("service-", ""));
 
+      servicesEditSeq++;
+      latestEditedServices = newEnabled;
       await setValue(KEYS.enabledServices, newEnabled);
       showStatus(i18n("servicesSaved"));
     });
   });
+
+  container.replaceChildren(fragment);
 }
 
 // Initialize SpennID (fills Spenn click links so purchases are credited to the user)
-async function initSpennId() {
+function initSpennId(initialSpennId) {
   const input = document.getElementById("spenn-id-input");
   const saveBtn = document.getElementById("spenn-id-save-btn");
-  input.value = (await getValue(KEYS.spennId, null)) || "";
+  input.value = initialSpennId || "";
 
   async function save() {
     const spennId = input.value.replace(/\s/g, "");
@@ -600,10 +664,19 @@ async function initSpennId() {
 // Initialize clear cache
 function initClearCache() {
   document.getElementById("clear-cache").addEventListener("click", async () => {
-    await setValue(KEYS.feedData, null);
-    await setValue(KEYS.feedTime, null);
-    await setValue(KEYS.hostIndex, null);
-    showStatus(i18n("cacheCleared"));
+    try {
+      await browser.storage.local.remove([
+        KEYS.feedData,
+        KEYS.feedTime,
+        KEYS.hostIndex,
+        KEYS.hostBloom,
+        KEYS.feedServices,
+        ...ALL_FEED_BUCKET_KEYS,
+      ]);
+      showStatus(i18n("cacheCleared"));
+    } catch {
+      console.error("Failed to clear cache");
+    }
   });
 }
 
@@ -613,13 +686,17 @@ function initVersion() {
   document.querySelector(".version").textContent = `v${manifest.version}`;
 }
 
-// Load services from feed cache (canonical source)
-async function loadServicesFromFeed() {
+// Load services from compact feedServices cache, falling back to legacy feedData only if absent
+async function loadServicesFromFeed(initialData) {
   try {
-    const feedData = await getValue(KEYS.feedData, null);
-    if (feedData?.services && typeof feedData.services === "object") {
+    let feedServices = initialData?.[KEYS.feedServices];
+    if (!feedServices || typeof feedServices !== "object" || Array.isArray(feedServices)) {
+      const feedData = await getValue(KEYS.feedData, null);
+      feedServices = feedData?.services;
+    }
+    if (feedServices && typeof feedServices === "object" && !Array.isArray(feedServices)) {
       // Merge feed services with fallback (feed overrides, but missing fields preserved)
-      for (const [id, service] of Object.entries(feedData.services)) {
+      for (const [id, service] of Object.entries(feedServices)) {
         const fallback = SERVICES[id] || {};
         SERVICES[id] = { ...fallback, ...service, id };
       }
@@ -631,22 +708,39 @@ async function loadServicesFromFeed() {
 
 // Initialize everything
 document.addEventListener("DOMContentLoaded", async () => {
-  // Load language preference and messages first
-  currentLang = await getValue(KEYS.language, "no");
-  messages = await loadMessages(currentLang);
+  // Fetch all initial preferences and compact service registry in ONE storage IPC
+  const initialData = await getValues([
+    KEYS.language,
+    KEYS.theme,
+    KEYS.startMinimized,
+    KEYS.position,
+    KEYS.enabledServices,
+    KEYS.spennId,
+    KEYS.hiddenSites,
+    KEYS.blacklistedSites,
+    KEYS.feedServices,
+  ]);
 
-  // Load services from feed cache (canonical source)
-  await loadServicesFromFeed();
+  // Load language preference and messages first
+  currentLang =
+    typeof initialData[KEYS.language] === "string" && initialData[KEYS.language]
+      ? initialData[KEYS.language]
+      : "no";
+  const [loadedMessages] = await Promise.all([
+    loadMessages(currentLang),
+    loadServicesFromFeed(initialData),
+  ]);
+  messages = loadedMessages;
 
   translatePage();
   initVersion();
   initLanguage();
-  initTheme();
-  initStartMinimized();
-  initPosition();
-  initServices();
-  initSpennId();
-  initHiddenSites();
-  initBlacklistedSites();
+  initTheme(initialData[KEYS.theme]);
+  initStartMinimized(initialData[KEYS.startMinimized]);
+  initPosition(initialData[KEYS.position]);
+  await initServices(initialData[KEYS.enabledServices] ?? null);
+  initSpennId(initialData[KEYS.spennId]);
+  initHiddenSites(initialData[KEYS.hiddenSites]);
+  await initBlacklistedSites(initialData[KEYS.blacklistedSites]);
   initClearCache();
 });

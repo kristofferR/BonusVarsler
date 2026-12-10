@@ -25,11 +25,13 @@
   }
 
   // src/storage/extension-storage.ts
-  var browserAPI = typeof browser !== "undefined" ? browser : chrome;
+  function getBrowserAPI() {
+    return typeof browser !== "undefined" ? browser : chrome;
+  }
   var ExtensionStorage = class {
     async get(key, defaultValue) {
       try {
-        const result = await browserAPI.storage.local.get(key);
+        const result = await getBrowserAPI().storage.local.get(key);
         return result[key] !== void 0 ? result[key] : defaultValue;
       } catch {
         return defaultValue;
@@ -37,15 +39,32 @@
     }
     async set(key, value) {
       try {
-        await browserAPI.storage.local.set({ [key]: value });
+        await getBrowserAPI().storage.local.set({ [key]: value });
       } catch {
       }
     }
     async remove(keys) {
       try {
-        await browserAPI.storage.local.remove(keys);
+        await getBrowserAPI().storage.local.remove(keys);
       } catch {
       }
+    }
+    async getMany(keys) {
+      if (keys.length === 0) {
+        return {};
+      }
+      try {
+        const result = await getBrowserAPI().storage.local.get(keys);
+        return result ?? {};
+      } catch {
+        return {};
+      }
+    }
+    async setMany(items) {
+      if (Object.keys(items).length === 0) {
+        return;
+      }
+      await getBrowserAPI().storage.local.set(items);
     }
   };
   var extensionStorageInstance = null;
@@ -60,8 +79,42 @@
   }
   var getExtensionSessionStorage = getSessionStorage;
 
+  // src/storage/types.ts
+  function supportsAtomicBatch(storage) {
+    return typeof storage.setMany === "function";
+  }
+  async function storageGetMany(storage, keys) {
+    if (keys.length === 0) {
+      return {};
+    }
+    if (typeof storage.getMany === "function") {
+      return await storage.getMany(keys);
+    }
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await storage.get(key, void 0)])
+    );
+    const result = {};
+    for (const [key, value] of entries) {
+      if (value !== void 0) {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
+  async function storageSetMany(storage, items) {
+    const entries = Object.entries(items);
+    if (entries.length === 0) {
+      return;
+    }
+    if (typeof storage.setMany === "function") {
+      await storage.setMany(items);
+      return;
+    }
+    await Promise.all(entries.map(([key, value]) => storage.set(key, value)));
+  }
+
   // src/network/extension-fetch.ts
-  var browserAPI2 = typeof browser !== "undefined" ? browser : chrome;
+  var browserAPI = typeof browser !== "undefined" ? browser : chrome;
   var ExtensionFetch = class {
     async fetchJSON(url) {
       try {
@@ -78,7 +131,7 @@
     // feed URLs and handles CORS/fallback logic internally via its own configuration.
     async fetchFeed(_primaryUrl, _fallbackUrl) {
       try {
-        const response = await browserAPI2.runtime.sendMessage({ type: "fetchFeed" });
+        const response = await browserAPI.runtime.sendMessage({ type: "fetchFeed" });
         return response?.feed || null;
       } catch {
         return null;
@@ -94,7 +147,7 @@
     }
     async checkUrlBlockedOutsidePage(url) {
       try {
-        const response = await browserAPI2.runtime.sendMessage({ type: "checkUrlBlocked", url });
+        const response = await browserAPI.runtime.sendMessage({ type: "checkUrlBlocked", url });
         return response?.blocked === true;
       } catch {
         return false;
@@ -110,20 +163,29 @@
   }
 
   // src/i18n/extension-i18n.ts
-  var browserAPI3 = typeof browser !== "undefined" ? browser : chrome;
+  function getBrowserAPI2() {
+    return typeof browser !== "undefined" ? browser : chrome;
+  }
   var ExtensionI18n = class {
     messages = {};
+    loadedLang = null;
     async loadMessages(lang) {
+      if (this.loadedLang === lang) {
+        return;
+      }
       try {
-        const url = browserAPI3.runtime.getURL(`_locales/${lang}/messages.json`);
+        const url = getBrowserAPI2().runtime.getURL(`_locales/${lang}/messages.json`);
         const response = await fetch(url);
         if (!response.ok) {
           this.messages = {};
+          this.loadedLang = null;
           return;
         }
         this.messages = await response.json();
+        this.loadedLang = lang;
       } catch {
         this.messages = {};
+        this.loadedLang = null;
       }
     }
     getMessage(key, substitutions) {
@@ -136,11 +198,11 @@
         const subs = Array.isArray(substitutions) ? substitutions : [substitutions];
         subs.forEach((sub, index) => {
           const placeholder = `$${index + 1}`;
-          msg = msg.replace(placeholder, sub);
+          msg = msg.replace(placeholder, () => sub);
           if (entry.placeholders) {
             for (const [name, config] of Object.entries(entry.placeholders)) {
               if (config.content === placeholder) {
-                msg = msg.replace(new RegExp(`\\$${name.toUpperCase()}\\$`, "g"), sub);
+                msg = msg.replaceAll(`$${name.toUpperCase()}$`, () => sub);
               }
             }
           }
@@ -175,7 +237,10 @@
   var STORAGE_KEYS = {
     feedData: "BonusVarsler_FeedData_v1",
     feedTime: "BonusVarsler_FeedTime_v1",
+    feedServices: "BonusVarsler_Services_v1",
     hostIndex: "BonusVarsler_HostIndex_v1",
+    hostBloom: "BonusVarsler_HostBloom_v1",
+    feedBucketPrefix: "BonusVarsler_FeedBucket_",
     hiddenSites: "BonusVarsler_HiddenSites",
     blacklistedSites: "BonusVarsler_BlacklistedSites",
     theme: "BonusVarsler_Theme",
@@ -190,6 +255,14 @@
     spennId: "BonusVarsler_SpennId",
     version: "BonusVarsler_Version"
   };
+  var FEED_BUCKET_COUNT = 32;
+  function getFeedBucketKey(index) {
+    return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
+  }
+  var ALL_FEED_BUCKET_KEYS = Array.from(
+    { length: FEED_BUCKET_COUNT },
+    (_, index) => getFeedBucketKey(index)
+  );
   var LEGACY_KEYS = {
     feedData_v3: "BonusVarsler_FeedData_v3",
     feedTime_v3: "BonusVarsler_FeedTime_v3",
@@ -394,6 +467,19 @@
 
   // src/core/settings.ts
   var MAX_SITE_POSITIONS = 100;
+  var SETTINGS_STORAGE_KEYS = [
+    STORAGE_KEYS.hiddenSites,
+    STORAGE_KEYS.blacklistedSites,
+    STORAGE_KEYS.theme,
+    STORAGE_KEYS.startMinimized,
+    STORAGE_KEYS.position,
+    STORAGE_KEYS.sitePositions,
+    STORAGE_KEYS.enabledServices,
+    STORAGE_KEYS.setupComplete,
+    STORAGE_KEYS.setupShowCount,
+    STORAGE_KEYS.spennId,
+    STORAGE_KEYS.language
+  ];
   function createDefaultSettings() {
     return {
       hiddenSites: /* @__PURE__ */ new Set(),
@@ -405,7 +491,8 @@
       enabledServices: null,
       setupComplete: false,
       setupShowCount: 0,
-      spennId: null
+      spennId: null,
+      language: "no"
     };
   }
   var Settings = class {
@@ -418,26 +505,38 @@
       this.currentHost = currentHost;
     }
     /**
-     * Run version-based migrations
+     * Run version-based migrations.
+     * Skips storage read entirely when preloadedVersion already matches CURRENT_VERSION.
+     * Returns true if a migration was executed.
      */
-    async runMigrations() {
+    async runMigrations(preloadedVersion) {
+      if (preloadedVersion === CURRENT_VERSION) {
+        return false;
+      }
       try {
-        const storedVersion = await this.storage.get(STORAGE_KEYS.version, null);
+        const storedVersion = preloadedVersion !== void 0 ? preloadedVersion : await this.storage.get(STORAGE_KEYS.version, null);
         if (storedVersion !== CURRENT_VERSION) {
-          const existingEnabledServices = await this.storage.get(
+          const legacyData = await storageGetMany(this.storage, [
             STORAGE_KEYS.enabledServices,
-            null
-          );
-          const legacyFeedData = await this.storage.get(LEGACY_KEYS.feedData_v3, null);
-          const legacyFeedTime = await this.storage.get(LEGACY_KEYS.feedTime_v3, null);
-          const legacyFeedDataV4 = await this.storage.get(LEGACY_KEYS.feedData_v4, null);
-          const legacyFeedTimeV4 = await this.storage.get(LEGACY_KEYS.feedTime_v4, null);
+            LEGACY_KEYS.feedData_v3,
+            LEGACY_KEYS.feedTime_v3,
+            LEGACY_KEYS.feedData_v4,
+            LEGACY_KEYS.feedTime_v4
+          ]);
+          const existingEnabledServices = legacyData[STORAGE_KEYS.enabledServices] ?? null;
+          const legacyFeedData = legacyData[LEGACY_KEYS.feedData_v3] ?? null;
+          const legacyFeedTime = legacyData[LEGACY_KEYS.feedTime_v3] ?? null;
+          const legacyFeedDataV4 = legacyData[LEGACY_KEYS.feedData_v4] ?? null;
+          const legacyFeedTimeV4 = legacyData[LEGACY_KEYS.feedTime_v4] ?? null;
           const isLegacyUser = existingEnabledServices === null && (legacyFeedData !== null || legacyFeedTime !== null || legacyFeedDataV4 !== null || legacyFeedTimeV4 !== null);
           const isExistingUser = storedVersion !== null || existingEnabledServices !== null || isLegacyUser;
           const keysToRemove = [
             STORAGE_KEYS.feedData,
             STORAGE_KEYS.feedTime,
             STORAGE_KEYS.hostIndex,
+            STORAGE_KEYS.hostBloom,
+            STORAGE_KEYS.feedServices,
+            ...ALL_FEED_BUCKET_KEYS,
             LEGACY_KEYS.feedData_v3,
             LEGACY_KEYS.feedTime_v3,
             LEGACY_KEYS.hostIndex_v3,
@@ -447,43 +546,86 @@
             STORAGE_KEYS.reminderShown
           ];
           await this.storage.remove(keysToRemove);
+          const updates = {
+            [STORAGE_KEYS.version]: CURRENT_VERSION
+          };
           if (isLegacyUser) {
-            await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
+            updates[STORAGE_KEYS.enabledServices] = ["trumf"];
           }
           if (isExistingUser) {
-            await this.storage.set(STORAGE_KEYS.setupComplete, true);
+            updates[STORAGE_KEYS.setupComplete] = true;
           }
-          await this.storage.set(STORAGE_KEYS.version, CURRENT_VERSION);
+          await storageSetMany(this.storage, updates);
           console.log("[BonusVarsler] Migrated to version", CURRENT_VERSION);
+          return true;
         }
       } catch (err) {
         console.error("[BonusVarsler] Settings migration failed:", err);
       }
+      return false;
     }
     /**
-     * Load all settings from storage
+     * Load all settings from storage in a single batched read (reusing preloaded keys when provided)
      */
-    async load() {
-      await this.runMigrations();
-      const hiddenSitesArray = await this.storage.get(STORAGE_KEYS.hiddenSites, []);
-      this.cache.hiddenSites = new Set(hiddenSitesArray);
-      const blacklistedSitesArray = await this.storage.get(STORAGE_KEYS.blacklistedSites, []);
-      this.cache.blacklistedSites = new Set(blacklistedSitesArray);
-      this.cache.theme = await this.storage.get(STORAGE_KEYS.theme, DEFAULT_THEME);
-      this.cache.startMinimized = await this.storage.get(STORAGE_KEYS.startMinimized, true);
-      this.cache.position = await this.storage.get(STORAGE_KEYS.position, DEFAULT_POSITION);
-      this.cache.sitePositions = await this.storage.get(
-        STORAGE_KEYS.sitePositions,
-        {}
+    async load(preloaded) {
+      let source = preloaded;
+      if (source === void 0) {
+        const initial = await storageGetMany(this.storage, [
+          STORAGE_KEYS.version,
+          ...SETTINGS_STORAGE_KEYS
+        ]);
+        const preloadedVersion = initial[STORAGE_KEYS.version] ?? null;
+        const migrated = await this.runMigrations(preloadedVersion);
+        if (!migrated) {
+          source = {};
+          for (const key of SETTINGS_STORAGE_KEYS) {
+            source[key] = initial[key];
+          }
+        }
+      } else {
+        const hasPreloadedVersion = STORAGE_KEYS.version in source;
+        const preloadedVersion = hasPreloadedVersion ? source[STORAGE_KEYS.version] ?? null : void 0;
+        const migrated = await this.runMigrations(preloadedVersion);
+        if (migrated) {
+          source = void 0;
+        }
+      }
+      const missingKeys = [];
+      for (const key of SETTINGS_STORAGE_KEYS) {
+        if (!source || !(key in source)) {
+          missingKeys.push(key);
+        }
+      }
+      const fetched = missingKeys.length > 0 ? await storageGetMany(this.storage, missingKeys) : {};
+      const read = (key, defaultValue) => {
+        if (source && key in source) {
+          return source[key] !== void 0 ? source[key] : defaultValue;
+        }
+        return fetched[key] !== void 0 ? fetched[key] : defaultValue;
+      };
+      const hiddenSitesArray = read(STORAGE_KEYS.hiddenSites, []);
+      this.cache.hiddenSites = new Set(
+        Array.isArray(hiddenSitesArray) ? hiddenSitesArray : []
       );
-      const storedServices = await this.storage.get(
-        STORAGE_KEYS.enabledServices,
-        null
+      const blacklistedSitesArray = read(STORAGE_KEYS.blacklistedSites, []);
+      this.cache.blacklistedSites = new Set(
+        Array.isArray(blacklistedSitesArray) ? blacklistedSitesArray : []
       );
-      this.cache.enabledServices = storedServices;
-      this.cache.setupComplete = await this.storage.get(STORAGE_KEYS.setupComplete, false);
-      this.cache.setupShowCount = await this.storage.get(STORAGE_KEYS.setupShowCount, 0);
-      this.cache.spennId = await this.storage.get(STORAGE_KEYS.spennId, null);
+      this.cache.theme = read(STORAGE_KEYS.theme, DEFAULT_THEME) ?? DEFAULT_THEME;
+      const rawStartMinimized = read(STORAGE_KEYS.startMinimized, true);
+      this.cache.startMinimized = typeof rawStartMinimized === "boolean" ? rawStartMinimized : true;
+      this.cache.position = read(STORAGE_KEYS.position, DEFAULT_POSITION) ?? DEFAULT_POSITION;
+      const rawSitePositions = read(STORAGE_KEYS.sitePositions, {});
+      this.cache.sitePositions = rawSitePositions !== null && typeof rawSitePositions === "object" && !Array.isArray(rawSitePositions) ? rawSitePositions : {};
+      const storedServices = read(STORAGE_KEYS.enabledServices, null);
+      this.cache.enabledServices = Array.isArray(storedServices) ? storedServices : null;
+      this.cache.setupComplete = read(STORAGE_KEYS.setupComplete, false) === true;
+      const rawSetupShowCount = read(STORAGE_KEYS.setupShowCount, 0);
+      this.cache.setupShowCount = typeof rawSetupShowCount === "number" ? rawSetupShowCount : 0;
+      const rawSpennId = read(STORAGE_KEYS.spennId, null);
+      this.cache.spennId = typeof rawSpennId === "string" ? rawSpennId : null;
+      const rawLanguage = read(STORAGE_KEYS.language, "no");
+      this.cache.language = typeof rawLanguage === "string" && rawLanguage.length > 0 ? rawLanguage : "no";
     }
     // ==================
     // Hidden Sites
@@ -630,14 +772,12 @@
      */
     async verifySetupSelection(expectedServices) {
       try {
-        const persistedSetupComplete = await this.storage.get(
+        const data = await storageGetMany(this.storage, [
           STORAGE_KEYS.setupComplete,
-          false
-        );
-        const persistedServices = await this.storage.get(
-          STORAGE_KEYS.enabledServices,
-          null
-        );
+          STORAGE_KEYS.enabledServices
+        ]);
+        const persistedSetupComplete = data[STORAGE_KEYS.setupComplete] === true;
+        const persistedServices = Array.isArray(data[STORAGE_KEYS.enabledServices]) ? data[STORAGE_KEYS.enabledServices] : null;
         if (!persistedSetupComplete || !persistedServices) {
           return false;
         }
@@ -652,6 +792,12 @@
     async incrementSetupShowCount() {
       this.cache.setupShowCount++;
       await this.storage.set(STORAGE_KEYS.setupShowCount, this.cache.setupShowCount);
+    }
+    // ==================
+    // Language
+    // ==================
+    getLanguage() {
+      return this.cache.language;
     }
     // ==================
     // SpennID
@@ -670,17 +816,157 @@
     }
   };
 
+  // src/core/host-filter.ts
+  var BLOOM_BITS = 16384;
+  var BLOOM_BYTES = BLOOM_BITS / 8;
+  var BLOOM_HASHES = 7;
+  var BLOOM_MASK = BLOOM_BITS - 1;
+  var BLOOM_BASE64_LENGTH = Math.ceil(BLOOM_BYTES / 3) * 4;
+  function stripWww(host) {
+    const lower = host.toLowerCase();
+    return lower.startsWith("www.") ? lower.slice(4) : lower;
+  }
+  function fnv1a32(str) {
+    let hash = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+  function djb2Hash32(str) {
+    let hash = 5381;
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash << 5) + hash + str.charCodeAt(i) | 0;
+    }
+    return hash >>> 0;
+  }
+  function buildHostBloom(hosts) {
+    const bytes = new Uint8Array(BLOOM_BYTES);
+    for (const host of hosts) {
+      const normalized = stripWww(host);
+      const h1 = fnv1a32(normalized);
+      const h2 = djb2Hash32(normalized) | 1;
+      for (let i = 0; i < BLOOM_HASHES; i++) {
+        const bit = h1 + Math.imul(i, h2) & BLOOM_MASK;
+        bytes[bit >>> 3] = (bytes[bit >>> 3] ?? 0) | 1 << (bit & 7);
+      }
+    }
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+  function testNormalizedHostInBloom(rawBytes, normalizedHost) {
+    const h1 = fnv1a32(normalizedHost);
+    const h2 = djb2Hash32(normalizedHost) | 1;
+    for (let i = 0; i < BLOOM_HASHES; i++) {
+      const bit = h1 + Math.imul(i, h2) & BLOOM_MASK;
+      if ((rawBytes.charCodeAt(bit >>> 3) & 1 << (bit & 7)) === 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function getOwnAlias(domainAliases, host) {
+    if (!Object.hasOwn(domainAliases, host)) {
+      return void 0;
+    }
+    const value = domainAliases[host];
+    return typeof value === "string" && value.length > 0 ? value : void 0;
+  }
+  function mightContainHost(bloomBase64, host, domainAliases) {
+    if (typeof bloomBase64 !== "string" || bloomBase64.length !== BLOOM_BASE64_LENGTH) {
+      return null;
+    }
+    let rawBytes;
+    try {
+      rawBytes = atob(bloomBase64);
+    } catch {
+      return null;
+    }
+    if (rawBytes.length !== BLOOM_BYTES) {
+      return null;
+    }
+    const lower = host.toLowerCase();
+    const noWww = stripWww(lower);
+    if (testNormalizedHostInBloom(rawBytes, noWww)) {
+      return true;
+    }
+    const aliasedHost = getOwnAlias(domainAliases, host) ?? (lower !== host ? getOwnAlias(domainAliases, lower) : void 0);
+    if (aliasedHost) {
+      const aliasNormalized = stripWww(aliasedHost);
+      if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
+        return true;
+      }
+    }
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
+      const aliasNormalized = stripWww(aliasedNoWww);
+      if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function bucketIndexForHost(host) {
+    return fnv1a32(stripWww(host)) % FEED_BUCKET_COUNT;
+  }
+  function getCandidateBucketIndices(currentHost, domainAliases) {
+    const lower = currentHost.toLowerCase();
+    const noWww = stripWww(lower);
+    const indices = [fnv1a32(noWww) % FEED_BUCKET_COUNT];
+    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+    if (aliasedHost) {
+      const aliasIdx = bucketIndexForHost(aliasedHost);
+      if (!indices.includes(aliasIdx)) {
+        indices.push(aliasIdx);
+      }
+    }
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
+      const aliasIdx = bucketIndexForHost(aliasedNoWww);
+      if (!indices.includes(aliasIdx)) {
+        indices.push(aliasIdx);
+      }
+    }
+    return indices;
+  }
+  function getCandidateBucketKeys(currentHost, domainAliases) {
+    return getCandidateBucketIndices(currentHost, domainAliases).map(getFeedBucketKey);
+  }
+
   // src/core/feed.ts
+  function isPlainObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
   function isValidFeed(feed) {
-    return feed !== null && typeof feed === "object" && "merchants" in feed && typeof feed.merchants === "object" && feed.merchants !== null;
+    return feed !== null && typeof feed === "object" && "merchants" in feed && isPlainObject(feed.merchants);
   }
   function isUnifiedFeedFormat(feed) {
     return feed.services !== void 0 && typeof feed.services === "object";
   }
+  function serializeHostIndex(hosts) {
+    const hostList = Array.isArray(hosts) ? hosts : Array.from(hosts);
+    return `
+${hostList.join("\n")}
+`;
+  }
+  function partitionMerchantsByBucket(merchants) {
+    const buckets = Array.from(
+      { length: FEED_BUCKET_COUNT },
+      () => ({})
+    );
+    for (const [hostKey, merchant] of Object.entries(merchants)) {
+      const bucketIdx = bucketIndexForHost(hostKey);
+      buckets[bucketIdx][hostKey] = merchant;
+    }
+    return buckets;
+  }
   var FeedManager = class {
     storage;
     fetcher;
-    cachedFeed = null;
     services = { ...SERVICES_FALLBACK };
     constructor(storage, fetcher) {
       this.storage = storage;
@@ -693,16 +979,35 @@
       return this.services;
     }
     /**
-     * Get cached feed from storage
+     * Get cached feed from storage (supports both sharded buckets and legacy monolithic cache)
      */
     async getCachedFeed() {
       const storedTime = await this.storage.get(STORAGE_KEYS.feedTime, null);
-      if (!storedTime) {
+      if (typeof storedTime !== "number" || storedTime <= 0) {
         return null;
       }
       const elapsed = Date.now() - storedTime;
       if (elapsed >= CONFIG.cacheDuration) {
         return null;
+      }
+      if (supportsAtomicBatch(this.storage)) {
+        const sharded = await storageGetMany(this.storage, [
+          STORAGE_KEYS.feedServices,
+          ...ALL_FEED_BUCKET_KEYS
+        ]);
+        const hasAllBuckets = ALL_FEED_BUCKET_KEYS.every((key) => isPlainObject(sharded[key]));
+        if (hasAllBuckets) {
+          const merchants = {};
+          for (const key of ALL_FEED_BUCKET_KEYS) {
+            Object.assign(merchants, sharded[key]);
+          }
+          const rawServices = sharded[STORAGE_KEYS.feedServices];
+          const services = isPlainObject(rawServices) ? rawServices : void 0;
+          if (services) {
+            this.services = mergeServices(services, SERVICES_FALLBACK);
+          }
+          return { services: services ?? {}, merchants };
+        }
       }
       const storedData = await this.storage.get(STORAGE_KEYS.feedData, null);
       if (isValidFeed(storedData)) {
@@ -712,16 +1017,105 @@
       return null;
     }
     /**
-     * Cache feed data to storage
+     * Get only the relevant merchant bucket(s) for currentHost (from preloaded/sharded cache,
+     * legacy monolithic fallback, or a fresh network fetch).
+     */
+    async getFeedForHost(currentHost, preloaded) {
+      const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await this.storage.get(STORAGE_KEYS.feedTime, null);
+      if (typeof storedTime === "number" && storedTime > 0) {
+        const elapsed = Date.now() - storedTime;
+        if (elapsed < CONFIG.cacheDuration) {
+          if (supportsAtomicBatch(this.storage)) {
+            const bucketKeys = getCandidateBucketKeys(currentHost, DOMAIN_ALIASES);
+            const neededKeys = [STORAGE_KEYS.feedServices, ...bucketKeys];
+            const missingKeys = preloaded ? neededKeys.filter((key) => !(key in preloaded)) : neededKeys;
+            const fetched = missingKeys.length > 0 ? await storageGetMany(this.storage, missingKeys) : {};
+            const read = (key) => preloaded && key in preloaded ? preloaded[key] : fetched[key];
+            if (bucketKeys.every((key) => isPlainObject(read(key)))) {
+              const merchants = bucketKeys.length === 1 ? read(bucketKeys[0]) : Object.assign(
+                {},
+                ...bucketKeys.map((key) => read(key))
+              );
+              const rawServices = read(STORAGE_KEYS.feedServices);
+              const services = isPlainObject(rawServices) ? rawServices : void 0;
+              if (services) {
+                this.services = mergeServices(services, SERVICES_FALLBACK);
+              }
+              return { services: services ?? {}, merchants };
+            }
+          }
+          const storedData = preloaded && STORAGE_KEYS.feedData in preloaded ? preloaded[STORAGE_KEYS.feedData] : await this.storage.get(STORAGE_KEYS.feedData, null);
+          if (isValidFeed(storedData)) {
+            this.updateServicesFromFeed(storedData);
+            return storedData;
+          }
+        }
+      }
+      const feed = await this.fetcher.fetchFeed(CONFIG.feedUrl);
+      if (feed && isValidFeed(feed)) {
+        if (typeof this.storage.setMany === "function") {
+          const buckets = partitionMerchantsByBucket(feed.merchants);
+          await this.cacheShardedFeed(feed, buckets);
+          const bucketIndices = getCandidateBucketIndices(currentHost, DOMAIN_ALIASES);
+          const merchants = bucketIndices.length === 1 ? buckets[bucketIndices[0]] : Object.assign({}, ...bucketIndices.map((idx) => buckets[idx]));
+          return { services: feed.services, merchants };
+        }
+        await this.cacheMonolithicFeed(feed);
+        return feed;
+      }
+      return null;
+    }
+    /**
+     * Cache feed data to storage.
+     * Uses 32 host-sharded buckets + Bloom filter + services map only when the adapter
+     * supports atomic batch writes (setMany); otherwise keeps the feed monolithic so
+     * interleaved refreshes cannot mix keys from different feed versions.
      */
     async cacheFeed(data) {
+      if (typeof this.storage.setMany === "function") {
+        const buckets = partitionMerchantsByBucket(data.merchants ?? {});
+        await this.cacheShardedFeed(data, buckets);
+      } else {
+        await this.cacheMonolithicFeed(data);
+      }
+    }
+    async cacheShardedFeed(data, buckets) {
+      this.updateServicesFromFeed(data);
+      const setMany = this.storage.setMany?.bind(this.storage);
+      if (!setMany) {
+        await this.cacheMonolithicFeed(data);
+        return;
+      }
+      try {
+        const hosts = data.merchants ? Object.keys(data.merchants) : [];
+        const items = {
+          [STORAGE_KEYS.feedTime]: Date.now(),
+          [STORAGE_KEYS.feedServices]: data.services ?? {},
+          [STORAGE_KEYS.hostBloom]: buildHostBloom(hosts),
+          [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts)
+        };
+        for (let i = 0; i < FEED_BUCKET_COUNT; i++) {
+          items[getFeedBucketKey(i)] = buckets[i];
+        }
+        await setMany(items);
+        try {
+          await this.storage.remove([STORAGE_KEYS.feedData]);
+        } catch {
+        }
+      } catch {
+      }
+    }
+    async cacheMonolithicFeed(data) {
+      this.updateServicesFromFeed(data);
       try {
         await this.storage.set(STORAGE_KEYS.feedData, data);
         await this.storage.set(STORAGE_KEYS.feedTime, Date.now());
         if (data.merchants) {
-          await this.storage.set(STORAGE_KEYS.hostIndex, Object.keys(data.merchants));
+          await this.storage.set(
+            STORAGE_KEYS.hostIndex,
+            serializeHostIndex(Object.keys(data.merchants))
+          );
         }
-        this.updateServicesFromFeed(data);
       } catch {
       }
     }
@@ -734,45 +1128,63 @@
       }
     }
     /**
-     * Get feed (from cache or fetch)
+     * Get full feed (from cache or fetch) without pinning it in memory long-term
      */
     async getFeed() {
-      if (this.cachedFeed) {
-        return this.cachedFeed;
-      }
       const cached = await this.getCachedFeed();
       if (cached) {
-        this.cachedFeed = cached;
         return cached;
       }
       const feed = await this.fetcher.fetchFeed(CONFIG.feedUrl);
       if (feed && isValidFeed(feed)) {
         await this.cacheFeed(feed);
-        this.cachedFeed = feed;
         return feed;
       }
       return null;
     }
   };
-  async function isKnownMerchantHost(storage, currentHost, domainAliases) {
-    const hostIndex = await storage.get(STORAGE_KEYS.hostIndex, null);
-    if (!Array.isArray(hostIndex)) {
+  function checkHostIndexValue(hostIndex, currentHost, domainAliases) {
+    let has;
+    if (typeof hostIndex === "string") {
+      if (hostIndex.length < 2 || !hostIndex.startsWith("\n") || !hostIndex.endsWith("\n")) {
+        return null;
+      }
+      has = (candidate) => hostIndex.includes(`
+${candidate}
+`);
+    } else if (Array.isArray(hostIndex)) {
+      has = (candidate) => hostIndex.includes(candidate);
+    } else {
       return null;
     }
-    const hostSet = new Set(hostIndex);
-    const noWww = currentHost.replace(/^www\./, "");
-    if (hostSet.has(currentHost) || hostSet.has(noWww) || hostSet.has("www." + noWww)) {
+    const lower = currentHost.toLowerCase();
+    const noWww = stripWww(lower);
+    const withWww = "www." + noWww;
+    if (has(noWww) || has(withWww)) {
       return true;
     }
-    const aliasedHost = domainAliases[currentHost];
-    if (aliasedHost && hostSet.has(aliasedHost)) {
+    if (currentHost !== lower && has(currentHost)) {
       return true;
     }
-    const aliasedNoWww = domainAliases[noWww];
-    if (aliasedNoWww && hostSet.has(aliasedNoWww)) {
-      return true;
+    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+    if (aliasedHost) {
+      const aliasNoWww = stripWww(aliasedHost);
+      if (has(aliasedHost) || has(aliasNoWww) || has("www." + aliasNoWww)) {
+        return true;
+      }
+    }
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
+      const aliasNoWww = stripWww(aliasedNoWww);
+      if (has(aliasedNoWww) || has(aliasNoWww) || has("www." + aliasNoWww)) {
+        return true;
+      }
     }
     return false;
+  }
+  async function isKnownMerchantHost(storage, currentHost, domainAliases) {
+    const hostIndex = await storage.get(STORAGE_KEYS.hostIndex, null);
+    return checkHostIndexValue(hostIndex, currentHost, domainAliases);
   }
 
   // src/core/merchant-matching.ts
@@ -956,17 +1368,74 @@
   }
 
   // src/main.ts
-  async function canSkipPage(storage, currentHost, currentPathname) {
-    const allServiceIds = Object.keys(SERVICES_FALLBACK);
-    if (isOnCashbackPage(currentHost, currentPathname, allServiceIds, SERVICES_FALLBACK).isOnPage) {
-      return false;
+  var DEFAULT_CASHBACK_PATHS = ["/cashback/", "/shop/", "/reward/"];
+  var ALL_FALLBACK_SERVICE_IDS = Object.keys(SERVICES_FALLBACK);
+  var FALLBACK_REMINDER_BY_HOST = /* @__PURE__ */ new Map();
+  for (const service of Object.values(SERVICES_FALLBACK)) {
+    if (!service.reminderDomain) continue;
+    for (const host of [service.reminderDomain, "www." + service.reminderDomain]) {
+      const existing = FALLBACK_REMINDER_BY_HOST.get(host);
+      if (existing) {
+        existing.push(service);
+      } else {
+        FALLBACK_REMINDER_BY_HOST.set(host, [service]);
+      }
     }
-    const [version, setupComplete, isKnownHost] = await Promise.all([
-      storage.get(STORAGE_KEYS.version, null),
-      storage.get(STORAGE_KEYS.setupComplete, false),
-      isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES)
+  }
+  async function evaluatePageGate(storage, currentHost, currentPathname) {
+    if (isOnCashbackPage(currentHost, currentPathname, ALL_FALLBACK_SERVICE_IDS, SERVICES_FALLBACK).isOnPage) {
+      return { skip: false };
+    }
+    if (!supportsAtomicBatch(storage)) {
+      const batch2 = await storageGetMany(storage, [
+        STORAGE_KEYS.version,
+        STORAGE_KEYS.setupComplete,
+        STORAGE_KEYS.hostIndex
+      ]);
+      const version2 = batch2[STORAGE_KEYS.version];
+      const setupComplete2 = batch2[STORAGE_KEYS.setupComplete] === true;
+      const isKnown2 = checkHostIndexValue(batch2[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES);
+      if (version2 === CURRENT_VERSION && setupComplete2 && isKnown2 === false) {
+        return { skip: true };
+      }
+      return {
+        skip: false,
+        prefetched: {
+          [STORAGE_KEYS.version]: version2,
+          [STORAGE_KEYS.setupComplete]: batch2[STORAGE_KEYS.setupComplete],
+          [STORAGE_KEYS.hostIndex]: batch2[STORAGE_KEYS.hostIndex]
+        }
+      };
+    }
+    const batch = await storageGetMany(storage, [
+      STORAGE_KEYS.version,
+      STORAGE_KEYS.setupComplete,
+      STORAGE_KEYS.hostBloom
     ]);
-    return version === CURRENT_VERSION && setupComplete && isKnownHost === false;
+    const prefetched = {
+      [STORAGE_KEYS.version]: batch[STORAGE_KEYS.version],
+      [STORAGE_KEYS.setupComplete]: batch[STORAGE_KEYS.setupComplete],
+      [STORAGE_KEYS.hostBloom]: batch[STORAGE_KEYS.hostBloom]
+    };
+    const version = batch[STORAGE_KEYS.version];
+    const setupComplete = batch[STORAGE_KEYS.setupComplete] === true;
+    const maybeKnown = mightContainHost(batch[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES);
+    if (maybeKnown !== null) {
+      if (version === CURRENT_VERSION && setupComplete && maybeKnown === false) {
+        return { skip: true };
+      }
+      return { skip: false, prefetched };
+    }
+    if (version !== CURRENT_VERSION || !setupComplete) {
+      return { skip: false, prefetched };
+    }
+    const rawHostIndex = await storage.get(STORAGE_KEYS.hostIndex, null);
+    const isKnown = checkHostIndexValue(rawHostIndex, currentHost, DOMAIN_ALIASES);
+    if (isKnown === false) {
+      return { skip: true };
+    }
+    prefetched[STORAGE_KEYS.hostIndex] = rawHostIndex;
+    return { skip: false, prefetched };
   }
   function countVisitAndCheckCooldown(sessionStorage2, currentHost, currentPathname = "/") {
     const pageVisitKey = `${PAGE_VISIT_COUNT_PREFIX}${currentHost}`;
@@ -988,19 +1457,79 @@
     const messageShownKey = getMessageShownKey(currentHost, currentPathname);
     sessionStorage2.set(messageShownKey, Date.now().toString());
   }
-  async function initialize(adapters, currentHost, currentPathname = "/") {
+  async function initialize(adapters, currentHost, currentPathname = "/", prefetched) {
     const { storage, fetcher, i18n } = adapters;
     const settings = new Settings(storage, currentHost);
-    await settings.load();
+    const useShardedCache = supportsAtomicBatch(storage);
+    const candidateBucketKeys = useShardedCache ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
+    let preloaded;
+    if (prefetched && STORAGE_KEYS.version in prefetched) {
+      if (prefetched[STORAGE_KEYS.version] !== CURRENT_VERSION) {
+        await settings.load(prefetched);
+      } else {
+        const hostMightMatch = useShardedCache ? mightContainHost(prefetched[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) !== false : checkHostIndexValue(prefetched[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES) !== false;
+        const keysToFetch = [];
+        for (const key of SETTINGS_STORAGE_KEYS) {
+          if (!(key in prefetched)) {
+            keysToFetch.push(key);
+          }
+        }
+        if (hostMightMatch) {
+          const feedKeys = useShardedCache ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys] : [STORAGE_KEYS.feedTime];
+          for (const key of feedKeys) {
+            if (!(key in prefetched)) {
+              keysToFetch.push(key);
+            }
+          }
+        }
+        const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
+        preloaded = { ...prefetched };
+        for (const key of keysToFetch) {
+          preloaded[key] = fetched[key];
+        }
+        await settings.load(preloaded);
+      }
+    } else {
+      const base = prefetched ?? {};
+      const desiredKeys = useShardedCache ? [
+        STORAGE_KEYS.version,
+        ...SETTINGS_STORAGE_KEYS,
+        STORAGE_KEYS.hostBloom,
+        STORAGE_KEYS.feedTime,
+        STORAGE_KEYS.feedServices,
+        ...candidateBucketKeys
+      ] : [
+        STORAGE_KEYS.version,
+        ...SETTINGS_STORAGE_KEYS,
+        STORAGE_KEYS.hostIndex,
+        STORAGE_KEYS.feedTime
+      ];
+      const keysToFetch = desiredKeys.filter((key) => !(key in base));
+      const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
+      const combined = { ...base };
+      for (const key of keysToFetch) {
+        combined[key] = fetched[key];
+      }
+      await settings.load(combined);
+      if (combined[STORAGE_KEYS.version] === CURRENT_VERSION) {
+        preloaded = combined;
+      }
+    }
     if (settings.isSiteHidden(currentHost) || settings.isSiteBlacklisted(currentHost)) {
       return { status: "blocked" };
     }
     const feedManager = new FeedManager(storage, fetcher);
-    const isKnown = await isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES);
-    if (isKnown === false) {
+    const bloomCheck = useShardedCache && preloaded ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
+    if (bloomCheck === false) {
       return { status: "no-match", settings };
     }
-    const feed = await feedManager.getFeed();
+    if (bloomCheck === null) {
+      const isKnown = preloaded && STORAGE_KEYS.hostIndex in preloaded ? checkHostIndexValue(preloaded[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES) : await isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES);
+      if (isKnown === false) {
+        return { status: "no-match", settings };
+      }
+    }
+    const feed = await feedManager.getFeedForHost(currentHost, preloaded);
     if (!feed) {
       return { status: "no-match", settings };
     }
@@ -1010,19 +1539,33 @@
     if (!match) {
       return { status: "no-match", settings };
     }
-    const lang = await storage.get(STORAGE_KEYS.language, "no");
-    await i18n.loadMessages(lang);
+    await i18n.loadMessages(settings.getLanguage());
     return { status: "match", settings, feedManager, match };
   }
-  var DEFAULT_CASHBACK_PATHS = ["/cashback/", "/shop/", "/reward/"];
   function isOnCashbackPage(currentHost, pathname, enabledServices, services) {
+    if (services === SERVICES_FALLBACK) {
+      const candidates = FALLBACK_REMINDER_BY_HOST.get(currentHost);
+      if (!candidates) {
+        return { isOnPage: false, service: null };
+      }
+      if (candidates.length === 1) {
+        const service = candidates[0];
+        if (enabledServices.includes(service.id)) {
+          const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
+          if (patterns.some((pattern) => pathname.startsWith(pattern))) {
+            return { isOnPage: true, service };
+          }
+        }
+        return { isOnPage: false, service: null };
+      }
+    }
     for (const serviceId of enabledServices) {
       const service = services[serviceId];
       if (!service?.reminderDomain) continue;
       const isServiceDomain = currentHost === service.reminderDomain || currentHost === "www." + service.reminderDomain;
+      if (!isServiceDomain) continue;
       const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
-      const isCashbackPath = patterns.some((pattern) => pathname.startsWith(pattern));
-      if (isServiceDomain && isCashbackPath) {
+      if (patterns.some((pattern) => pathname.startsWith(pattern))) {
         return { isOnPage: true, service };
       }
     }
@@ -3290,51 +3833,58 @@
       i18n: getExtensionI18n()
     };
     const { storage, sessionStorage: sessionStorage2, fetcher, i18n } = adapters;
-    if (await canSkipPage(storage, currentHost, currentPathname)) {
+    const gate = await evaluatePageGate(storage, currentHost, currentPathname);
+    if (gate.skip) {
       return;
     }
     if (countVisitAndCheckCooldown(sessionStorage2, currentHost, currentPathname)) {
       return;
     }
-    const result = await initialize(adapters, currentHost, currentPathname);
+    const result = await initialize(adapters, currentHost, currentPathname, gate.prefetched);
     if (result.status === "blocked") {
       return;
     }
-    const setupComplete = await storage.get(STORAGE_KEYS.setupComplete, false);
-    const setupShowCount = await storage.get(STORAGE_KEYS.setupShowCount, 0);
-    if (!setupComplete) {
-      if (setupShowCount === 0) {
-        const services = result.status === "match" ? result.feedManager.getServices() : null;
-        const hasServices = services && Object.keys(services).length > 0;
-        if (!hasServices) {
+    if (!result.settings.isSetupComplete()) {
+      const freshSetup = await storageGetMany(storage, [
+        STORAGE_KEYS.setupComplete,
+        STORAGE_KEYS.setupShowCount
+      ]);
+      const setupComplete = Boolean(freshSetup[STORAGE_KEYS.setupComplete] ?? false);
+      const setupShowCount = typeof freshSetup[STORAGE_KEYS.setupShowCount] === "number" ? freshSetup[STORAGE_KEYS.setupShowCount] : 0;
+      if (!setupComplete) {
+        if (setupShowCount === 0) {
+          const services = result.status === "match" ? result.feedManager.getServices() : null;
+          const hasServices = services && Object.keys(services).length > 0;
+          if (!hasServices) {
+            await storage.set(STORAGE_KEYS.setupShowCount, 1);
+            createServiceSelector({
+              settings: result.settings,
+              services: SERVICES_FALLBACK
+            });
+            return;
+          }
           await storage.set(STORAGE_KEYS.setupShowCount, 1);
           createServiceSelector({
             settings: result.settings,
-            services: SERVICES_FALLBACK
+            services
           });
           return;
         }
-        await storage.set(STORAGE_KEYS.setupShowCount, 1);
-        createServiceSelector({
-          settings: result.settings,
-          services
-        });
-        return;
+        if (result.status !== "match") {
+          return;
+        }
+        if (setupShowCount === 1) {
+          await storage.set(STORAGE_KEYS.setupShowCount, 2);
+          createServiceSelector({
+            settings: result.settings,
+            services: result.feedManager.getServices()
+          });
+          return;
+        }
+        const allServices = Object.values(result.feedManager.getServices()).filter((s) => !s.comingSoon).map((s) => s.id);
+        await result.settings.setEnabledServices(allServices);
+        await result.settings.setSetupComplete(true);
       }
-      if (result.status !== "match") {
-        return;
-      }
-      if (setupShowCount === 1) {
-        await storage.set(STORAGE_KEYS.setupShowCount, 2);
-        createServiceSelector({
-          settings: result.settings,
-          services: result.feedManager.getServices()
-        });
-        return;
-      }
-      const allServices = Object.values(result.feedManager.getServices()).filter((s) => !s.comingSoon).map((s) => s.id);
-      await storage.set(STORAGE_KEYS.enabledServices, allServices);
-      await storage.set(STORAGE_KEYS.setupComplete, true);
     }
     const reminderServices = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;
     const reminderResult = isOnCashbackPage(
@@ -3345,8 +3895,7 @@
     );
     const reminderShown = sessionStorage2.get(STORAGE_KEYS.reminderShown);
     if (reminderResult.isOnPage && reminderResult.service && !reminderShown) {
-      const lang = await storage.get(STORAGE_KEYS.language, "no");
-      await i18n.loadMessages(lang);
+      await i18n.loadMessages(result.settings.getLanguage());
       sessionStorage2.set(STORAGE_KEYS.reminderShown, "true");
       createReminderNotification({
         service: reminderResult.service,

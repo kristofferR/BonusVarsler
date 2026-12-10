@@ -58,6 +58,22 @@ export class GMStorage implements StorageAdapter {
       // Fail silently
     }
   }
+
+  async getMany(keys: string[]): Promise<Record<string, unknown>> {
+    if (keys.length === 0) {
+      return {};
+    }
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await this.get<unknown>(key, undefined)] as const)
+    );
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of entries) {
+      if (value !== undefined) {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
 }
 
 // Re-export LocalSessionStorage for backwards compatibility

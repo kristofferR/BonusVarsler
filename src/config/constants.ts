@@ -19,7 +19,10 @@ export const CONFIG = {
 export const STORAGE_KEYS = {
   feedData: "BonusVarsler_FeedData_v1",
   feedTime: "BonusVarsler_FeedTime_v1",
+  feedServices: "BonusVarsler_Services_v1",
   hostIndex: "BonusVarsler_HostIndex_v1",
+  hostBloom: "BonusVarsler_HostBloom_v1",
+  feedBucketPrefix: "BonusVarsler_FeedBucket_",
   hiddenSites: "BonusVarsler_HiddenSites",
   blacklistedSites: "BonusVarsler_BlacklistedSites",
   theme: "BonusVarsler_Theme",
@@ -34,6 +37,18 @@ export const STORAGE_KEYS = {
   spennId: "BonusVarsler_SpennId",
   version: "BonusVarsler_Version",
 } as const;
+
+// Number of sharded merchant buckets in local storage
+export const FEED_BUCKET_COUNT = 32;
+
+export function getFeedBucketKey(index: number): string {
+  return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
+}
+
+export const ALL_FEED_BUCKET_KEYS: readonly string[] = Array.from(
+  { length: FEED_BUCKET_COUNT },
+  (_, index) => getFeedBucketKey(index)
+);
 
 // Legacy storage keys for migration cleanup (v3 and v4)
 export const LEGACY_KEYS = {

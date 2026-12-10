@@ -4,10 +4,11 @@
  */
 
 import { getGMStorage, getGMSessionStorage } from "../storage/gm-storage.js";
+import { storageGetMany } from "../storage/types.js";
 import { getGMFetch } from "../network/gm-fetch.js";
 import { getStaticI18n } from "../i18n/static-i18n.js";
 import {
-  canSkipPage,
+  evaluatePageGate,
   countVisitAndCheckCooldown,
   markMessageShown,
   initialize,
@@ -40,7 +41,8 @@ import { SERVICES_FALLBACK } from "../config/services.js";
   const { storage, sessionStorage, fetcher, i18n } = adapters;
 
   // Most pages need nothing from us; decide that before touching the page's storage
-  if (await canSkipPage(storage, currentHost, currentPathname)) {
+  const gate = await evaluatePageGate(storage, currentHost, currentPathname);
+  if (gate.skip) {
     return;
   }
 
@@ -48,53 +50,64 @@ import { SERVICES_FALLBACK } from "../config/services.js";
     return;
   }
 
-  // Initialize core
-  const result = await initialize(adapters, currentHost, currentPathname);
+  // Initialize core (reusing prefetched gate data to avoid duplicate storage reads)
+  const result = await initialize(adapters, currentHost, currentPathname, gate.prefetched);
 
   // Blocked sites get no UI at all
   if (result.status === "blocked") {
     return;
   }
 
-  // Check for first-run setup flow
-  const setupComplete = await storage.get<boolean>(STORAGE_KEYS.setupComplete, false);
-  const setupShowCount = await storage.get<number>(STORAGE_KEYS.setupShowCount, 0);
+  // Check for first-run setup flow.
+  // Re-read setup state when the pre-fetch snapshot says setup is incomplete so
+  // another tab completing setup during feed loading cannot be overwritten.
+  if (!result.settings.isSetupComplete()) {
+    const freshSetup = await storageGetMany(storage, [
+      STORAGE_KEYS.setupComplete,
+      STORAGE_KEYS.setupShowCount,
+    ]);
+    const setupComplete = Boolean(freshSetup[STORAGE_KEYS.setupComplete] ?? false);
+    const setupShowCount =
+      typeof freshSetup[STORAGE_KEYS.setupShowCount] === "number"
+        ? freshSetup[STORAGE_KEYS.setupShowCount]
+        : 0;
 
-  if (!setupComplete) {
-    // First-run flow
-    if (setupShowCount === 0) {
-      // Count 0: Show selector on any page
-      const services = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;
-      await storage.set(STORAGE_KEYS.setupShowCount, 1);
-      createServiceSelector({
-        settings: result.settings,
-        services,
-      });
-      return;
+    if (!setupComplete) {
+      // First-run flow
+      if (setupShowCount === 0) {
+        // Count 0: Show selector on any page
+        const services = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;
+        await storage.set(STORAGE_KEYS.setupShowCount, 1);
+        createServiceSelector({
+          settings: result.settings,
+          services,
+        });
+        return;
+      }
+
+      // Count 1+: Only show on merchant pages
+      if (result.status !== "match") {
+        return;
+      }
+
+      if (setupShowCount === 1) {
+        // Count 1: Show selector on merchant page
+        await storage.set(STORAGE_KEYS.setupShowCount, 2);
+        createServiceSelector({
+          settings: result.settings,
+          services: result.feedManager.getServices(),
+        });
+        return;
+      }
+
+      // Count 2+: Auto-enable all services and complete setup
+      const allServices = Object.values(result.feedManager.getServices())
+        .filter((s) => !s.comingSoon)
+        .map((s) => s.id);
+      await result.settings.setEnabledServices(allServices);
+      await result.settings.setSetupComplete(true);
+      // Continue to show notification
     }
-
-    // Count 1+: Only show on merchant pages
-    if (result.status !== "match") {
-      return;
-    }
-
-    if (setupShowCount === 1) {
-      // Count 1: Show selector on merchant page
-      await storage.set(STORAGE_KEYS.setupShowCount, 2);
-      createServiceSelector({
-        settings: result.settings,
-        services: result.feedManager.getServices(),
-      });
-      return;
-    }
-
-    // Count 2+: Auto-enable all services and complete setup
-    const allServices = Object.values(result.feedManager.getServices())
-      .filter((s) => !s.comingSoon)
-      .map((s) => s.id);
-    await storage.set(STORAGE_KEYS.enabledServices, allServices);
-    await storage.set(STORAGE_KEYS.setupComplete, true);
-    // Continue to show notification
   }
 
   // Check if we should show reminder on cashback portal.

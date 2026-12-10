@@ -4,8 +4,10 @@
  */
 
 import type { StorageAdapter } from "../storage/types.js";
+import { storageGetMany, storageSetMany } from "../storage/types.js";
 import type { Position, Theme } from "../config/constants.js";
 import {
+  ALL_FEED_BUCKET_KEYS,
   STORAGE_KEYS,
   LEGACY_KEYS,
   CURRENT_VERSION,
@@ -16,6 +18,20 @@ import { getDefaultEnabledServices } from "../config/services.js";
 
 // Maximum number of site-specific positions to store (to prevent unbounded growth)
 const MAX_SITE_POSITIONS = 100;
+
+export const SETTINGS_STORAGE_KEYS = [
+  STORAGE_KEYS.hiddenSites,
+  STORAGE_KEYS.blacklistedSites,
+  STORAGE_KEYS.theme,
+  STORAGE_KEYS.startMinimized,
+  STORAGE_KEYS.position,
+  STORAGE_KEYS.sitePositions,
+  STORAGE_KEYS.enabledServices,
+  STORAGE_KEYS.setupComplete,
+  STORAGE_KEYS.setupShowCount,
+  STORAGE_KEYS.spennId,
+  STORAGE_KEYS.language,
+] as const;
 
 export interface SettingsCache {
   hiddenSites: Set<string>;
@@ -28,6 +44,7 @@ export interface SettingsCache {
   setupComplete: boolean;
   setupShowCount: number;
   spennId: string | null;
+  language: string;
 }
 
 export function createDefaultSettings(): SettingsCache {
@@ -42,6 +59,7 @@ export function createDefaultSettings(): SettingsCache {
     setupComplete: false,
     setupShowCount: 0,
     spennId: null,
+    language: "no",
   };
 }
 
@@ -60,36 +78,55 @@ export class Settings {
   }
 
   /**
-   * Run version-based migrations
+   * Run version-based migrations.
+   * Skips storage read entirely when preloadedVersion already matches CURRENT_VERSION.
+   * Returns true if a migration was executed.
    */
-  async runMigrations(): Promise<void> {
+  async runMigrations(preloadedVersion?: string | null): Promise<boolean> {
+    if (preloadedVersion === CURRENT_VERSION) {
+      return false;
+    }
+
     try {
-      const storedVersion = await this.storage.get<string | null>(STORAGE_KEYS.version, null);
+      const storedVersion =
+        preloadedVersion !== undefined
+          ? preloadedVersion
+          : await this.storage.get<string | null>(STORAGE_KEYS.version, null);
 
       if (storedVersion !== CURRENT_VERSION) {
-        // Check if this is a legacy user upgrading
-        const existingEnabledServices = await this.storage.get<string[] | null>(
+        // Check if this is a legacy user upgrading (single batched read)
+        const legacyData = await storageGetMany(this.storage, [
           STORAGE_KEYS.enabledServices,
-          null
-        );
-        const legacyFeedData = await this.storage.get(LEGACY_KEYS.feedData_v3, null);
-        const legacyFeedTime = await this.storage.get(LEGACY_KEYS.feedTime_v3, null);
-        const legacyFeedDataV4 = await this.storage.get(LEGACY_KEYS.feedData_v4, null);
-        const legacyFeedTimeV4 = await this.storage.get(LEGACY_KEYS.feedTime_v4, null);
+          LEGACY_KEYS.feedData_v3,
+          LEGACY_KEYS.feedTime_v3,
+          LEGACY_KEYS.feedData_v4,
+          LEGACY_KEYS.feedTime_v4,
+        ]);
+        const existingEnabledServices =
+          (legacyData[STORAGE_KEYS.enabledServices] as string[] | null | undefined) ?? null;
+        const legacyFeedData = legacyData[LEGACY_KEYS.feedData_v3] ?? null;
+        const legacyFeedTime = legacyData[LEGACY_KEYS.feedTime_v3] ?? null;
+        const legacyFeedDataV4 = legacyData[LEGACY_KEYS.feedData_v4] ?? null;
+        const legacyFeedTimeV4 = legacyData[LEGACY_KEYS.feedTime_v4] ?? null;
         const isLegacyUser =
           existingEnabledServices === null &&
-          (legacyFeedData !== null || legacyFeedTime !== null ||
-           legacyFeedDataV4 !== null || legacyFeedTimeV4 !== null);
+          (legacyFeedData !== null ||
+            legacyFeedTime !== null ||
+            legacyFeedDataV4 !== null ||
+            legacyFeedTimeV4 !== null);
 
         // Check if this is an existing user
         const isExistingUser =
           storedVersion !== null || existingEnabledServices !== null || isLegacyUser;
 
-        // Remove cache-related and legacy keys (v3 and v4)
+        // Remove all cache-related (old + sharded) and legacy keys (v3 and v4)
         const keysToRemove = [
           STORAGE_KEYS.feedData,
           STORAGE_KEYS.feedTime,
           STORAGE_KEYS.hostIndex,
+          STORAGE_KEYS.hostBloom,
+          STORAGE_KEYS.feedServices,
+          ...ALL_FEED_BUCKET_KEYS,
           LEGACY_KEYS.feedData_v3,
           LEGACY_KEYS.feedTime_v3,
           LEGACY_KEYS.hostIndex_v3,
@@ -101,57 +138,123 @@ export class Settings {
 
         await this.storage.remove(keysToRemove);
 
+        const updates: Record<string, unknown> = {
+          [STORAGE_KEYS.version]: CURRENT_VERSION,
+        };
+
         // Seed legacy users with Trumf-only
         if (isLegacyUser) {
-          await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
+          updates[STORAGE_KEYS.enabledServices] = ["trumf"];
         }
 
         // Mark existing users as having completed setup
         if (isExistingUser) {
-          await this.storage.set(STORAGE_KEYS.setupComplete, true);
+          updates[STORAGE_KEYS.setupComplete] = true;
         }
 
-        // Set version to prevent re-running migration
-        await this.storage.set(STORAGE_KEYS.version, CURRENT_VERSION);
+        await storageSetMany(this.storage, updates);
 
         console.log("[BonusVarsler] Migrated to version", CURRENT_VERSION);
+        return true;
       }
     } catch (err) {
       // Migration failed - log error but continue anyway to not block the user
       console.error("[BonusVarsler] Settings migration failed:", err);
     }
+
+    return false;
   }
 
   /**
-   * Load all settings from storage
+   * Load all settings from storage in a single batched read (reusing preloaded keys when provided)
    */
-  async load(): Promise<void> {
-    // Run migrations first
-    await this.runMigrations();
+  async load(preloaded?: Record<string, unknown>): Promise<void> {
+    let source: Record<string, unknown> | undefined = preloaded;
 
-    const hiddenSitesArray = await this.storage.get<string[]>(STORAGE_KEYS.hiddenSites, []);
-    this.cache.hiddenSites = new Set(hiddenSitesArray);
-    const blacklistedSitesArray = await this.storage.get<string[]>(STORAGE_KEYS.blacklistedSites, []);
-    this.cache.blacklistedSites = new Set(blacklistedSitesArray);
-    this.cache.theme = await this.storage.get<Theme>(STORAGE_KEYS.theme, DEFAULT_THEME);
-    this.cache.startMinimized = await this.storage.get<boolean>(STORAGE_KEYS.startMinimized, true);
-    this.cache.position = await this.storage.get<Position>(STORAGE_KEYS.position, DEFAULT_POSITION);
-    this.cache.sitePositions = await this.storage.get<Record<string, Position>>(
-      STORAGE_KEYS.sitePositions,
-      {}
+    if (source === undefined) {
+      // Standalone call: fetch version and all settings keys in ONE batched IPC
+      const initial = await storageGetMany(this.storage, [
+        STORAGE_KEYS.version,
+        ...SETTINGS_STORAGE_KEYS,
+      ]);
+      const preloadedVersion =
+        (initial[STORAGE_KEYS.version] as string | null | undefined) ?? null;
+      const migrated = await this.runMigrations(preloadedVersion);
+      if (!migrated) {
+        source = {};
+        for (const key of SETTINGS_STORAGE_KEYS) {
+          source[key] = initial[key];
+        }
+      }
+    } else {
+      const hasPreloadedVersion = STORAGE_KEYS.version in source;
+      const preloadedVersion = hasPreloadedVersion
+        ? ((source[STORAGE_KEYS.version] as string | null | undefined) ?? null)
+        : undefined;
+      const migrated = await this.runMigrations(preloadedVersion);
+      if (migrated) {
+        // Re-read fresh post-migration settings instead of stale preloaded values
+        source = undefined;
+      }
+    }
+
+    const missingKeys: string[] = [];
+    for (const key of SETTINGS_STORAGE_KEYS) {
+      if (!source || !(key in source)) {
+        missingKeys.push(key);
+      }
+    }
+
+    const fetched = missingKeys.length > 0 ? await storageGetMany(this.storage, missingKeys) : {};
+    const read = <T>(key: string, defaultValue: T): T => {
+      if (source && key in source) {
+        return source[key] !== undefined ? (source[key] as T) : defaultValue;
+      }
+      return fetched[key] !== undefined ? (fetched[key] as T) : defaultValue;
+    };
+
+    const hiddenSitesArray = read<unknown>(STORAGE_KEYS.hiddenSites, []);
+    this.cache.hiddenSites = new Set(
+      Array.isArray(hiddenSitesArray) ? (hiddenSitesArray as string[]) : []
     );
 
-    // Load enabled services
-    const storedServices = await this.storage.get<string[] | null>(
-      STORAGE_KEYS.enabledServices,
-      null
+    const blacklistedSitesArray = read<unknown>(STORAGE_KEYS.blacklistedSites, []);
+    this.cache.blacklistedSites = new Set(
+      Array.isArray(blacklistedSitesArray) ? (blacklistedSitesArray as string[]) : []
     );
-    this.cache.enabledServices = storedServices;
 
-    // Load first-run setup status
-    this.cache.setupComplete = await this.storage.get<boolean>(STORAGE_KEYS.setupComplete, false);
-    this.cache.setupShowCount = await this.storage.get<number>(STORAGE_KEYS.setupShowCount, 0);
-    this.cache.spennId = await this.storage.get<string | null>(STORAGE_KEYS.spennId, null);
+    this.cache.theme = read<Theme | null>(STORAGE_KEYS.theme, DEFAULT_THEME) ?? DEFAULT_THEME;
+
+    const rawStartMinimized = read<unknown>(STORAGE_KEYS.startMinimized, true);
+    this.cache.startMinimized = typeof rawStartMinimized === "boolean" ? rawStartMinimized : true;
+
+    this.cache.position =
+      read<Position | null>(STORAGE_KEYS.position, DEFAULT_POSITION) ?? DEFAULT_POSITION;
+
+    const rawSitePositions = read<unknown>(STORAGE_KEYS.sitePositions, {});
+    this.cache.sitePositions =
+      rawSitePositions !== null &&
+      typeof rawSitePositions === "object" &&
+      !Array.isArray(rawSitePositions)
+        ? (rawSitePositions as Record<string, Position>)
+        : {};
+
+    const storedServices = read<unknown>(STORAGE_KEYS.enabledServices, null);
+    this.cache.enabledServices = Array.isArray(storedServices)
+      ? (storedServices as string[])
+      : null;
+
+    this.cache.setupComplete = read<unknown>(STORAGE_KEYS.setupComplete, false) === true;
+
+    const rawSetupShowCount = read<unknown>(STORAGE_KEYS.setupShowCount, 0);
+    this.cache.setupShowCount = typeof rawSetupShowCount === "number" ? rawSetupShowCount : 0;
+
+    const rawSpennId = read<unknown>(STORAGE_KEYS.spennId, null);
+    this.cache.spennId = typeof rawSpennId === "string" ? rawSpennId : null;
+
+    const rawLanguage = read<unknown>(STORAGE_KEYS.language, "no");
+    this.cache.language =
+      typeof rawLanguage === "string" && rawLanguage.length > 0 ? rawLanguage : "no";
   }
 
   // ==================
@@ -339,14 +442,14 @@ export class Settings {
    */
   async verifySetupSelection(expectedServices: string[]): Promise<boolean> {
     try {
-      const persistedSetupComplete = await this.storage.get<boolean>(
+      const data = await storageGetMany(this.storage, [
         STORAGE_KEYS.setupComplete,
-        false
-      );
-      const persistedServices = await this.storage.get<string[] | null>(
         STORAGE_KEYS.enabledServices,
-        null
-      );
+      ]);
+      const persistedSetupComplete = data[STORAGE_KEYS.setupComplete] === true;
+      const persistedServices = Array.isArray(data[STORAGE_KEYS.enabledServices])
+        ? (data[STORAGE_KEYS.enabledServices] as string[])
+        : null;
 
       if (!persistedSetupComplete || !persistedServices) {
         return false;
@@ -370,6 +473,14 @@ export class Settings {
   async incrementSetupShowCount(): Promise<void> {
     this.cache.setupShowCount++;
     await this.storage.set(STORAGE_KEYS.setupShowCount, this.cache.setupShowCount);
+  }
+
+  // ==================
+  // Language
+  // ==================
+
+  getLanguage(): string {
+    return this.cache.language;
   }
 
   // ==================
