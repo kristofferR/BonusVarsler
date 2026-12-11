@@ -386,8 +386,12 @@ describe("Bloom filter and 32-bucket sharding (real sitelist.json)", () => {
 
     await feedManager.getFeedForHost("komplett.no");
 
-    // Written in one batched setMany; the Bloom filter replaces the old host index
+    // Written in one batched setMany that also nulls the old host index and feed, so no reader
+    // can see the new Bloom filter's absence paired with the stale index
     expect(stats.setManyCalls).toBe(1);
+    expect(stats.setManyKeyBatches[0]).toContain(STORAGE_KEYS.hostBloom);
+    expect(stats.setManyKeyBatches[0]).toContain(STORAGE_KEYS.hostIndex);
+    expect(stats.setManyKeyBatches[0]).toContain(STORAGE_KEYS.feedData);
     expect(store.has(STORAGE_KEYS.feedData)).toBe(false);
     expect(store.has(STORAGE_KEYS.hostIndex)).toBe(false);
     expect(store.has(STORAGE_KEYS.hostBloom)).toBe(true);
@@ -445,8 +449,13 @@ describe("Bloom filter and 32-bucket sharding (real sitelist.json)", () => {
   });
 
   test("a failed commit keeps the old monolithic cache and still returns the fetched feed", async () => {
+    const komplett = REAL_FEED.merchants["www.komplett.no"]!;
+    const oldFeed: FeedData = {
+      services: REAL_FEED.services,
+      merchants: { "www.komplett.no": { ...komplett, name: "Komplett (old cache)" } },
+    };
     const { adapter, store } = createInstrumentedStorage({
-      [STORAGE_KEYS.feedData]: REAL_FEED,
+      [STORAGE_KEYS.feedData]: oldFeed,
     });
     const failingAdapter: StorageAdapter = {
       ...adapter,
@@ -458,8 +467,9 @@ describe("Bloom filter and 32-bucket sharding (real sitelist.json)", () => {
     const feedManager = new FeedManager(failingAdapter, fetcher);
 
     const feed = await feedManager.getFeedForHost("komplett.no");
-    expect(findBestOffer(feed!, "komplett.no", ALL_SERVICE_IDS, feedManager.getServices())).not.toBeNull();
-    expect(store.has(STORAGE_KEYS.feedData)).toBe(true);
+    const match = findBestOffer(feed!, "komplett.no", ALL_SERVICE_IDS, feedManager.getServices());
+    expect(match?.merchant.name).toBe(komplett.name);
+    expect(store.get(STORAGE_KEYS.feedData)).toEqual(oldFeed);
   });
 
   test("adapters without atomic setMany (such as GMStorage) keep the feed monolithic and skip Bloom/shard probes", async () => {
@@ -1333,9 +1343,7 @@ describe("options.js storage keys & batching hygiene", () => {
   test("GMStorage.clearFeedCache removes every feed cache key and propagates deleteValue rejections", async () => {
     const originalGM = (globalThis as { GM?: unknown }).GM;
     const gmMap = new Map<string, unknown>([
-      [STORAGE_KEYS.feedData, { merchants: {} }],
-      [STORAGE_KEYS.feedTime, 1],
-      [STORAGE_KEYS.hostIndex, "\nkomplett.no\n"],
+      ...ALL_FEED_CACHE_KEYS.map((key) => [key, "cached"] as [string, unknown]),
       [STORAGE_KEYS.enabledServices, ["trumf"]],
     ]);
     let failDeleteKey: string | null = STORAGE_KEYS.feedData;

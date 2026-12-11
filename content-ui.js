@@ -1344,7 +1344,11 @@ var FeedManager = class {
       [STORAGE_KEYS.feedTime]: feedTime,
       [STORAGE_KEYS.feedServices]: feed.services ?? {},
       [STORAGE_KEYS.hostBloom]: buildHostBloom(Object.keys(feed.merchants)),
-      [STORAGE_KEYS.feedEtag]: normalizedEtag
+      [STORAGE_KEYS.feedEtag]: normalizedEtag,
+      // Invalidate a pre-sharding monolithic cache in the same write that publishes the Bloom
+      // filter, so the page gate can never pair a missing Bloom read with a stale host index
+      [STORAGE_KEYS.feedData]: null,
+      [STORAGE_KEYS.hostIndex]: null
     };
     for (let i = 0; i < FEED_BUCKET_COUNT; i++) {
       items[getFeedBucketKey(i)] = buckets[i];

@@ -124,7 +124,7 @@ Defined in `src/config/constants.ts`:
 
 - `BonusVarsler_FeedTime_v1` / `_FeedEtag_v1` - Feed cache timestamp and HTTP validator
 - `BonusVarsler_Services_v1` / `_FeedBucket_0`…`_31` / `_HostBloom_v1` - Sharded feed cache (extension): services, 32 merchant buckets, Bloom filter for the page gate
-- `BonusVarsler_FeedData_v1` / `_HostIndex_v1` - Monolithic feed cache (userscript). The extension's first sharded commit removes them; the page gate still reads a leftover host index until then
+- `BonusVarsler_FeedData_v1` / `_HostIndex_v1` - Monolithic feed cache (userscript). The extension's first sharded commit nulls them in the same write that publishes the Bloom filter, then removes them (best-effort). Until then, the page gate falls back to a leftover host index only when it has no usable Bloom filter
 - `BonusVarsler_FeedGen_v1` - Feed cache generation (extension only). Every commit/clear goes through the background worker and advances it, so a late write can't revive a cleared cache
 - `BonusVarsler_HiddenSites` - Array of hidden hostnames
 - `BonusVarsler_Theme` - "light", "dark", or "system"

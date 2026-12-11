@@ -31,7 +31,9 @@ export interface StorageAdapter {
   remove(keys: string[]): Promise<void>;
 
   /**
-   * Remove every feed cache key. Rejects if the clear failed, so a migration can retry it.
+   * Invalidate every feed cache key. Rejects if invalidation failed, so a migration can retry
+   * it. The extension nulls the keys and advances the feed generation in one write; removing
+   * the nulled keys afterwards is best-effort.
    */
   clearFeedCache(): Promise<void>;
 
