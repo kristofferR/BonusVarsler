@@ -314,7 +314,7 @@ var LEGACY_KEYS = {
   feedTime_v4: "BonusVarsler_FeedTime_v4",
   hostIndex_v4: "BonusVarsler_HostIndex_v4"
 };
-var CURRENT_VERSION = "10.1";
+var CURRENT_VERSION = "11.0";
 var MESSAGE_SHOWN_KEY_PREFIX = "BonusVarsler_MessageShown_";
 function getMessageShownKey(currentHost, currentPathname = "/") {
   return `${MESSAGE_SHOWN_KEY_PREFIX}${currentHost}|${currentPathname || "/"}`;

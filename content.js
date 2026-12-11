@@ -195,7 +195,7 @@
     STORAGE_KEYS.feedEtag,
     ...ALL_FEED_BUCKET_KEYS
   ];
-  var CURRENT_VERSION = "10.1";
+  var CURRENT_VERSION = "11.0";
   var MESSAGE_SHOWN_KEY_PREFIX = "BonusVarsler_MessageShown_";
   var PAGE_VISIT_COUNT_PREFIX = "BonusVarsler_PageVisits_";
   function getMessageShownKey(currentHost, currentPathname = "/") {
