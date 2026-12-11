@@ -36,11 +36,10 @@ export function createReminderNotification(options: ReminderOptions): HTMLElemen
   const { service, settings, i18n, onClose } = options;
 
   // Capture focus to restore later
-  const previousActiveElement = document.activeElement as HTMLElement | null;
+  let previousActiveElement = document.activeElement as HTMLElement | null;
 
-  // Create shadow host
+  // Create shadow host (append to body after the full shadow tree is assembled)
   const shadowHost = createShadowHost();
-  appendToBody(shadowHost);
   const shadowRoot = shadowHost.attachShadow({ mode: "open" });
 
   // Inject styles with service color override (validate color first)
@@ -144,16 +143,25 @@ export function createReminderNotification(options: ReminderOptions): HTMLElemen
   container.appendChild(body);
   shadowRoot.appendChild(container);
 
+  // Mount fully assembled shadow tree in a single style/layout pass before focusing
+  const cancelMount = appendToBody(shadowHost);
+
   // Event handlers
   let draggableCleanup: CleanupFunction | null = null;
+  let isClosed = false;
 
   function closeNotification() {
+    if (isClosed) return;
+    isClosed = true;
+    cancelMount();
     draggableCleanup?.();
     shadowHost.remove();
     document.removeEventListener("keydown", handleKeydown);
-    // Restore focus to previously focused element
-    if (previousActiveElement && typeof previousActiveElement.focus === "function") {
-      previousActiveElement.focus();
+    // Restore focus to previously focused element and release reference
+    const elementToFocus = previousActiveElement;
+    previousActiveElement = null;
+    if (elementToFocus && typeof elementToFocus.focus === "function") {
+      elementToFocus.focus();
     }
     onClose?.();
   }

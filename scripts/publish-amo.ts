@@ -25,8 +25,8 @@ const LICENSE = "GPL-3.0-only";
 const SUMMARY_MAX_LENGTH = 250;
 const VALIDATION_TIMEOUT_MS = 10 * 60 * 1000;
 const APPROVAL_NOTES = [
-  "content.js is bundled (not minified) from the TypeScript in src/ with Bun.",
-  "To reproduce it from the attached source: bun install && bun run build:src",
+  "content.js and content-ui.js are bundled (not minified) from the TypeScript in src/ with Bun.",
+  "To reproduce them from the attached source: bun install && bun run build:src",
   "background.js and options.* are hand-written and not bundled.",
 ].join("\n");
 
@@ -152,7 +152,7 @@ async function main() {
       throw new Error(`XPI is version ${upload.version}, but manifest.json says ${version}`);
     }
 
-    // Reviewers need the source because content.js is bundled from TypeScript
+    // Reviewers need the source because content.js and content-ui.js are bundled from TypeScript
     const sourcePath = join(dirname(xpiPath), `bonusvarsler-${version}-source.zip`);
     execFileSync("git", ["archive", "--format=zip", `--output=${sourcePath}`, "HEAD"], { cwd: ROOT });
 

@@ -22,6 +22,214 @@
 // ==/UserScript==
 
 (() => {
+  // src/storage/types.ts
+  function supportsAtomicBatch(storage) {
+    return typeof storage.setMany === "function";
+  }
+  async function storageGetMany(storage, keys) {
+    if (keys.length === 0) {
+      return {};
+    }
+    if (typeof storage.getMany === "function") {
+      return await storage.getMany(keys);
+    }
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await storage.get(key, void 0)])
+    );
+    const result = {};
+    for (const [key, value] of entries) {
+      if (value !== void 0) {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
+  async function storageSetMany(storage, items) {
+    const entries = Object.entries(items);
+    if (entries.length === 0) {
+      return;
+    }
+    if (typeof storage.setMany === "function") {
+      await storage.setMany(items);
+      return;
+    }
+    const settled2 = await Promise.allSettled(
+      entries.map(async ([key, value]) => storage.set(key, value))
+    );
+    const firstRejected = settled2.find((r) => r.status === "rejected");
+    if (firstRejected && firstRejected.status === "rejected") {
+      throw firstRejected.reason;
+    }
+  }
+  var adapterFeedQueues = /* @__PURE__ */ new WeakMap();
+  function enqueueAdapterFeedOp(storage, op) {
+    const prev = adapterFeedQueues.get(storage) ?? Promise.resolve();
+    const next = prev.then(op, op);
+    adapterFeedQueues.set(
+      storage,
+      next.catch(() => {
+      })
+    );
+    return next;
+  }
+  function normalizeFeedGeneration(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+  }
+  async function storageCommitFeedCache(storage, generationKey, expectedGeneration, items, removeKeys) {
+    if (typeof storage.commitFeedCache === "function") {
+      return await storage.commitFeedCache(expectedGeneration, items, removeKeys);
+    }
+    return enqueueAdapterFeedOp(storage, async () => {
+      const rawGen = await storage.get(generationKey, 0);
+      const currentGen = normalizeFeedGeneration(rawGen);
+      if (expectedGeneration !== null && currentGen !== expectedGeneration) {
+        return { committed: false, generation: currentGen };
+      }
+      const nextGen = currentGen + 1;
+      await storageSetMany(storage, {
+        ...items,
+        [generationKey]: nextGen
+      });
+      if (removeKeys && removeKeys.length > 0) {
+        try {
+          await storage.remove(removeKeys);
+        } catch {
+        }
+      }
+      return { committed: true, generation: nextGen };
+    });
+  }
+  async function storageClearFeedCache(storage, generationKey, keys) {
+    if (typeof storage.clearFeedCache === "function") {
+      return await storage.clearFeedCache();
+    }
+    return enqueueAdapterFeedOp(storage, async () => {
+      const rawGen = await storage.get(generationKey, 0);
+      const nextGen = normalizeFeedGeneration(rawGen) + 1;
+      if (supportsAtomicBatch(storage)) {
+        const invalidation = { [generationKey]: nextGen };
+        for (const key of keys) {
+          invalidation[key] = null;
+        }
+        await storageSetMany(storage, invalidation);
+        try {
+          await storage.remove(keys);
+        } catch {
+        }
+      } else {
+        await storage.remove(keys);
+        await storage.set(generationKey, nextGen);
+        const persisted = normalizeFeedGeneration(await storage.get(generationKey, 0));
+        if (persisted !== nextGen) {
+          throw new Error("Feed cache generation write did not persist");
+        }
+      }
+      return nextGen;
+    });
+  }
+
+  // src/config/constants.ts
+  var CONFIG = {
+    feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
+    cacheDuration: 48 * 60 * 60 * 1e3,
+    // 48 hours
+    fallbackCacheDuration: 60 * 60 * 1e3,
+    // 1 hour: how often to retry GitHub while it is unreachable
+    messageDuration: 10 * 60 * 1e3,
+    // 10 minutes
+    pageVisitsBeforeCooldown: 3,
+    // Start cooldown after this many page visits per site
+    maxRetries: 5,
+    retryDelays: [100, 500, 1e3, 2e3, 4e3],
+    // Exponential backoff
+    adblockTimeout: 3e3
+    // 3 seconds timeout for adblock checks
+  };
+  var STORAGE_KEYS = {
+    feedData: "BonusVarsler_FeedData_v1",
+    feedTime: "BonusVarsler_FeedTime_v1",
+    feedServices: "BonusVarsler_Services_v1",
+    hostIndex: "BonusVarsler_HostIndex_v1",
+    hostBloom: "BonusVarsler_HostBloom_v1",
+    feedBucketPrefix: "BonusVarsler_FeedBucket_",
+    feedEtag: "BonusVarsler_FeedEtag_v1",
+    feedGeneration: "BonusVarsler_FeedGen_v1",
+    hiddenSites: "BonusVarsler_HiddenSites",
+    blacklistedSites: "BonusVarsler_BlacklistedSites",
+    theme: "BonusVarsler_Theme",
+    startMinimized: "BonusVarsler_StartMinimized",
+    position: "BonusVarsler_Position",
+    sitePositions: "BonusVarsler_SitePositions",
+    reminderShown: "BonusVarsler_ReminderShown",
+    language: "BonusVarsler_Language",
+    enabledServices: "BonusVarsler_EnabledServices",
+    setupComplete: "BonusVarsler_SetupComplete",
+    setupShowCount: "BonusVarsler_SetupShowCount",
+    spennId: "BonusVarsler_SpennId",
+    version: "BonusVarsler_Version"
+  };
+  var SETTINGS_STORAGE_KEYS = [
+    STORAGE_KEYS.hiddenSites,
+    STORAGE_KEYS.blacklistedSites,
+    STORAGE_KEYS.theme,
+    STORAGE_KEYS.startMinimized,
+    STORAGE_KEYS.position,
+    STORAGE_KEYS.sitePositions,
+    STORAGE_KEYS.enabledServices,
+    STORAGE_KEYS.setupComplete,
+    STORAGE_KEYS.setupShowCount,
+    STORAGE_KEYS.spennId,
+    STORAGE_KEYS.language
+  ];
+  var FEED_BUCKET_COUNT = 32;
+  function getFeedBucketKey(index) {
+    return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
+  }
+  var ALL_FEED_BUCKET_KEYS = Array.from(
+    { length: FEED_BUCKET_COUNT },
+    (_, index) => getFeedBucketKey(index)
+  );
+  var ALL_FEED_CACHE_KEYS = [
+    STORAGE_KEYS.feedData,
+    STORAGE_KEYS.feedTime,
+    STORAGE_KEYS.feedServices,
+    STORAGE_KEYS.hostIndex,
+    STORAGE_KEYS.hostBloom,
+    STORAGE_KEYS.feedEtag,
+    ...ALL_FEED_BUCKET_KEYS
+  ];
+  var LEGACY_KEYS = {
+    feedData_v3: "BonusVarsler_FeedData_v3",
+    feedTime_v3: "BonusVarsler_FeedTime_v3",
+    hostIndex_v3: "BonusVarsler_HostIndex_v3",
+    feedData_v4: "BonusVarsler_FeedData_v4",
+    feedTime_v4: "BonusVarsler_FeedTime_v4",
+    hostIndex_v4: "BonusVarsler_HostIndex_v4"
+  };
+  var CURRENT_VERSION = "10.1";
+  var MESSAGE_SHOWN_KEY_PREFIX = "BonusVarsler_MessageShown_";
+  var PAGE_VISIT_COUNT_PREFIX = "BonusVarsler_PageVisits_";
+  function getMessageShownKey(currentHost, currentPathname = "/") {
+    return `${MESSAGE_SHOWN_KEY_PREFIX}${currentHost}|${currentPathname || "/"}`;
+  }
+  var DEFAULT_POSITION = "bottom-right";
+  var DEFAULT_THEME = "light";
+  var AD_TEST_URLS = [
+    "https://widgets.outbrain.com/outbrain.js",
+    "https://adligature.com/",
+    "https://secure.quantserve.com/quant.js",
+    "https://srvtrck.com/assets/css/LineIcons.css"
+  ];
+  var AD_BANNER_IDS = [
+    "AdHeader",
+    "AdContainer",
+    "AD_Top",
+    "homead",
+    "ad-lead",
+    "ad_banner",
+    "carbonads"
+  ];
+
   // src/storage/local-session-storage.ts
   var LocalSessionStorage = class {
     get(key) {
@@ -82,6 +290,48 @@
         }
       } catch {
       }
+    }
+    async getMany(keys) {
+      if (keys.length === 0) {
+        return {};
+      }
+      const entries = await Promise.all(
+        keys.map(async (key) => [key, await this.get(key, void 0)])
+      );
+      const result = {};
+      for (const [key, value] of entries) {
+        if (value !== void 0) {
+          result[key] = value;
+        }
+      }
+      return result;
+    }
+    async clearFeedCache() {
+      const hasAsyncGM = typeof GM !== "undefined" && typeof GM.getValue === "function" && typeof GM.deleteValue === "function" && typeof GM.setValue === "function";
+      const hasSyncGM = typeof GM_getValue === "function" && typeof GM_deleteValue === "function" && typeof GM_setValue === "function";
+      if (!hasAsyncGM && !hasSyncGM) {
+        throw new Error("GM storage unavailable");
+      }
+      const rawGen = hasAsyncGM ? await GM.getValue(STORAGE_KEYS.feedGeneration, 0) : GM_getValue(STORAGE_KEYS.feedGeneration, 0);
+      const nextGen = normalizeFeedGeneration(rawGen) + 1;
+      const keys = [...ALL_FEED_CACHE_KEYS];
+      if (hasAsyncGM) {
+        const results = await Promise.allSettled(keys.map((key) => GM.deleteValue(key)));
+        const firstError = results.find((r) => r.status === "rejected");
+        if (firstError && firstError.status === "rejected") {
+          throw firstError.reason;
+        }
+      } else {
+        for (const key of keys) {
+          GM_deleteValue(key);
+        }
+      }
+      if (hasAsyncGM) {
+        await GM.setValue(STORAGE_KEYS.feedGeneration, nextGen);
+      } else {
+        GM_setValue(STORAGE_KEYS.feedGeneration, nextGen);
+      }
+      return nextGen;
     }
   };
   var gmStorageInstance = null;
@@ -148,11 +398,17 @@
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return this.fetchJSON(primaryUrl);
     }
-    async checkUrlBlocked(url) {
-      try {
-        await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer" });
+    async checkUrlBlocked(url, signal) {
+      if (signal?.aborted) {
         return false;
-      } catch {
+      }
+      try {
+        await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", signal });
+        return false;
+      } catch (err) {
+        if (signal?.aborted || typeof err === "object" && err !== null && "name" in err && err.name === "AbortError") {
+          return false;
+        }
         return true;
       }
     }
@@ -183,11 +439,11 @@
         const subs = Array.isArray(substitutions) ? substitutions : [substitutions];
         subs.forEach((sub, index) => {
           const placeholder = `$${index + 1}`;
-          msg = msg.replace(placeholder, sub);
+          msg = msg.replace(placeholder, () => sub);
           if (entry.placeholders) {
             for (const [name, config] of Object.entries(entry.placeholders)) {
               if (config.content === placeholder) {
-                msg = msg.replace(new RegExp(`\\$${name.toUpperCase()}\\$`, "g"), sub);
+                msg = msg.replaceAll(`$${name.toUpperCase()}$`, () => sub);
               }
             }
           }
@@ -203,71 +459,6 @@
     }
     return instance2;
   }
-
-  // src/config/constants.ts
-  var CONFIG = {
-    feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
-    cacheDuration: 48 * 60 * 60 * 1e3,
-    // 48 hours
-    messageDuration: 10 * 60 * 1e3,
-    // 10 minutes
-    pageVisitsBeforeCooldown: 3,
-    // Start cooldown after this many page visits per site
-    maxRetries: 5,
-    retryDelays: [100, 500, 1e3, 2e3, 4e3],
-    // Exponential backoff
-    adblockTimeout: 3e3
-    // 3 seconds timeout for adblock checks
-  };
-  var STORAGE_KEYS = {
-    feedData: "BonusVarsler_FeedData_v1",
-    feedTime: "BonusVarsler_FeedTime_v1",
-    hostIndex: "BonusVarsler_HostIndex_v1",
-    hiddenSites: "BonusVarsler_HiddenSites",
-    blacklistedSites: "BonusVarsler_BlacklistedSites",
-    theme: "BonusVarsler_Theme",
-    startMinimized: "BonusVarsler_StartMinimized",
-    position: "BonusVarsler_Position",
-    sitePositions: "BonusVarsler_SitePositions",
-    reminderShown: "BonusVarsler_ReminderShown",
-    language: "BonusVarsler_Language",
-    enabledServices: "BonusVarsler_EnabledServices",
-    setupComplete: "BonusVarsler_SetupComplete",
-    setupShowCount: "BonusVarsler_SetupShowCount",
-    spennId: "BonusVarsler_SpennId",
-    version: "BonusVarsler_Version"
-  };
-  var LEGACY_KEYS = {
-    feedData_v3: "BonusVarsler_FeedData_v3",
-    feedTime_v3: "BonusVarsler_FeedTime_v3",
-    hostIndex_v3: "BonusVarsler_HostIndex_v3",
-    feedData_v4: "BonusVarsler_FeedData_v4",
-    feedTime_v4: "BonusVarsler_FeedTime_v4",
-    hostIndex_v4: "BonusVarsler_HostIndex_v4"
-  };
-  var CURRENT_VERSION = "10.1";
-  var MESSAGE_SHOWN_KEY_PREFIX = "BonusVarsler_MessageShown_";
-  var PAGE_VISIT_COUNT_PREFIX = "BonusVarsler_PageVisits_";
-  function getMessageShownKey(currentHost, currentPathname = "/") {
-    return `${MESSAGE_SHOWN_KEY_PREFIX}${currentHost}|${currentPathname || "/"}`;
-  }
-  var DEFAULT_POSITION = "bottom-right";
-  var DEFAULT_THEME = "light";
-  var AD_TEST_URLS = [
-    "https://widgets.outbrain.com/outbrain.js",
-    "https://adligature.com/",
-    "https://secure.quantserve.com/quant.js",
-    "https://srvtrck.com/assets/css/LineIcons.css"
-  ];
-  var AD_BANNER_IDS = [
-    "AdHeader",
-    "AdContainer",
-    "AD_Top",
-    "homead",
-    "ad-lead",
-    "ad_banner",
-    "carbonads"
-  ];
 
   // src/config/domain-aliases.ts
   var DOMAIN_ALIASES = {
@@ -452,7 +643,8 @@
       enabledServices: null,
       setupComplete: false,
       setupShowCount: 0,
-      spennId: null
+      spennId: null,
+      language: "no"
     };
   }
   var Settings = class {
@@ -465,26 +657,37 @@
       this.currentHost = currentHost;
     }
     /**
-     * Run version-based migrations
+     * Run version-based migrations.
+     * Skips storage read entirely when preloadedVersion already matches CURRENT_VERSION.
+     * Returns true if a migration was executed.
      */
-    async runMigrations() {
+    async runMigrations(preloadedVersion) {
+      if (preloadedVersion === CURRENT_VERSION) {
+        return false;
+      }
       try {
         const storedVersion = await this.storage.get(STORAGE_KEYS.version, null);
         if (storedVersion !== CURRENT_VERSION) {
-          const existingEnabledServices = await this.storage.get(
+          const legacyData = await storageGetMany(this.storage, [
             STORAGE_KEYS.enabledServices,
-            null
-          );
-          const legacyFeedData = await this.storage.get(LEGACY_KEYS.feedData_v3, null);
-          const legacyFeedTime = await this.storage.get(LEGACY_KEYS.feedTime_v3, null);
-          const legacyFeedDataV4 = await this.storage.get(LEGACY_KEYS.feedData_v4, null);
-          const legacyFeedTimeV4 = await this.storage.get(LEGACY_KEYS.feedTime_v4, null);
+            LEGACY_KEYS.feedData_v3,
+            LEGACY_KEYS.feedTime_v3,
+            LEGACY_KEYS.feedData_v4,
+            LEGACY_KEYS.feedTime_v4
+          ]);
+          const existingEnabledServices = legacyData[STORAGE_KEYS.enabledServices] ?? null;
+          const legacyFeedData = legacyData[LEGACY_KEYS.feedData_v3] ?? null;
+          const legacyFeedTime = legacyData[LEGACY_KEYS.feedTime_v3] ?? null;
+          const legacyFeedDataV4 = legacyData[LEGACY_KEYS.feedData_v4] ?? null;
+          const legacyFeedTimeV4 = legacyData[LEGACY_KEYS.feedTime_v4] ?? null;
           const isLegacyUser = existingEnabledServices === null && (legacyFeedData !== null || legacyFeedTime !== null || legacyFeedDataV4 !== null || legacyFeedTimeV4 !== null);
           const isExistingUser = storedVersion !== null || existingEnabledServices !== null || isLegacyUser;
-          const keysToRemove = [
-            STORAGE_KEYS.feedData,
-            STORAGE_KEYS.feedTime,
-            STORAGE_KEYS.hostIndex,
+          await storageClearFeedCache(
+            this.storage,
+            STORAGE_KEYS.feedGeneration,
+            [...ALL_FEED_CACHE_KEYS]
+          );
+          await this.storage.remove([
             LEGACY_KEYS.feedData_v3,
             LEGACY_KEYS.feedTime_v3,
             LEGACY_KEYS.hostIndex_v3,
@@ -492,45 +695,97 @@
             LEGACY_KEYS.feedTime_v4,
             LEGACY_KEYS.hostIndex_v4,
             STORAGE_KEYS.reminderShown
-          ];
-          await this.storage.remove(keysToRemove);
-          if (isLegacyUser) {
-            await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
+          ]);
+          if (supportsAtomicBatch(this.storage)) {
+            const updates = {
+              [STORAGE_KEYS.version]: CURRENT_VERSION
+            };
+            if (isLegacyUser) {
+              updates[STORAGE_KEYS.enabledServices] = ["trumf"];
+            }
+            if (isExistingUser) {
+              updates[STORAGE_KEYS.setupComplete] = true;
+            }
+            await storageSetMany(this.storage, updates);
+          } else {
+            if (isLegacyUser) {
+              await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
+            }
+            if (isExistingUser) {
+              await this.storage.set(STORAGE_KEYS.setupComplete, true);
+            }
+            await this.storage.set(STORAGE_KEYS.version, CURRENT_VERSION);
           }
-          if (isExistingUser) {
-            await this.storage.set(STORAGE_KEYS.setupComplete, true);
-          }
-          await this.storage.set(STORAGE_KEYS.version, CURRENT_VERSION);
           console.log("[BonusVarsler] Migrated to version", CURRENT_VERSION);
+          return true;
         }
       } catch (err) {
         console.error("[BonusVarsler] Settings migration failed:", err);
       }
+      return false;
     }
     /**
-     * Load all settings from storage
+     * Load all settings from storage in a single batched read (reusing preloaded keys when provided)
      */
-    async load() {
-      await this.runMigrations();
-      const hiddenSitesArray = await this.storage.get(STORAGE_KEYS.hiddenSites, []);
-      this.cache.hiddenSites = new Set(hiddenSitesArray);
-      const blacklistedSitesArray = await this.storage.get(STORAGE_KEYS.blacklistedSites, []);
-      this.cache.blacklistedSites = new Set(blacklistedSitesArray);
-      this.cache.theme = await this.storage.get(STORAGE_KEYS.theme, DEFAULT_THEME);
-      this.cache.startMinimized = await this.storage.get(STORAGE_KEYS.startMinimized, true);
-      this.cache.position = await this.storage.get(STORAGE_KEYS.position, DEFAULT_POSITION);
-      this.cache.sitePositions = await this.storage.get(
-        STORAGE_KEYS.sitePositions,
-        {}
+    async load(preloaded) {
+      let source = preloaded;
+      if (source === void 0) {
+        const initial = await storageGetMany(this.storage, [
+          STORAGE_KEYS.version,
+          ...SETTINGS_STORAGE_KEYS
+        ]);
+        const preloadedVersion = initial[STORAGE_KEYS.version] ?? null;
+        const migrated = await this.runMigrations(preloadedVersion);
+        if (!migrated && preloadedVersion === CURRENT_VERSION) {
+          source = {};
+          for (const key of SETTINGS_STORAGE_KEYS) {
+            source[key] = initial[key];
+          }
+        }
+      } else {
+        const hasPreloadedVersion = STORAGE_KEYS.version in source;
+        const preloadedVersion = hasPreloadedVersion ? source[STORAGE_KEYS.version] ?? null : void 0;
+        const migrated = await this.runMigrations(preloadedVersion);
+        if (migrated || preloadedVersion !== CURRENT_VERSION) {
+          source = void 0;
+        }
+      }
+      const missingKeys = [];
+      for (const key of SETTINGS_STORAGE_KEYS) {
+        if (!source || !(key in source)) {
+          missingKeys.push(key);
+        }
+      }
+      const fetched = missingKeys.length > 0 ? await storageGetMany(this.storage, missingKeys) : {};
+      const read = (key, defaultValue) => {
+        if (source && key in source) {
+          return source[key] !== void 0 ? source[key] : defaultValue;
+        }
+        return fetched[key] !== void 0 ? fetched[key] : defaultValue;
+      };
+      const hiddenSitesArray = read(STORAGE_KEYS.hiddenSites, []);
+      this.cache.hiddenSites = new Set(
+        Array.isArray(hiddenSitesArray) ? hiddenSitesArray : []
       );
-      const storedServices = await this.storage.get(
-        STORAGE_KEYS.enabledServices,
-        null
+      const blacklistedSitesArray = read(STORAGE_KEYS.blacklistedSites, []);
+      this.cache.blacklistedSites = new Set(
+        Array.isArray(blacklistedSitesArray) ? blacklistedSitesArray : []
       );
-      this.cache.enabledServices = storedServices;
-      this.cache.setupComplete = await this.storage.get(STORAGE_KEYS.setupComplete, false);
-      this.cache.setupShowCount = await this.storage.get(STORAGE_KEYS.setupShowCount, 0);
-      this.cache.spennId = await this.storage.get(STORAGE_KEYS.spennId, null);
+      this.cache.theme = read(STORAGE_KEYS.theme, DEFAULT_THEME) ?? DEFAULT_THEME;
+      const rawStartMinimized = read(STORAGE_KEYS.startMinimized, true);
+      this.cache.startMinimized = typeof rawStartMinimized === "boolean" ? rawStartMinimized : true;
+      this.cache.position = read(STORAGE_KEYS.position, DEFAULT_POSITION) ?? DEFAULT_POSITION;
+      const rawSitePositions = read(STORAGE_KEYS.sitePositions, {});
+      this.cache.sitePositions = rawSitePositions !== null && typeof rawSitePositions === "object" && !Array.isArray(rawSitePositions) ? rawSitePositions : {};
+      const storedServices = read(STORAGE_KEYS.enabledServices, null);
+      this.cache.enabledServices = Array.isArray(storedServices) ? storedServices : null;
+      this.cache.setupComplete = read(STORAGE_KEYS.setupComplete, false) === true;
+      const rawSetupShowCount = read(STORAGE_KEYS.setupShowCount, 0);
+      this.cache.setupShowCount = typeof rawSetupShowCount === "number" ? rawSetupShowCount : 0;
+      const rawSpennId = read(STORAGE_KEYS.spennId, null);
+      this.cache.spennId = typeof rawSpennId === "string" ? rawSpennId : null;
+      const rawLanguage = read(STORAGE_KEYS.language, "no");
+      this.cache.language = typeof rawLanguage === "string" && rawLanguage.length > 0 ? rawLanguage : "no";
     }
     // ==================
     // Hidden Sites
@@ -654,6 +909,13 @@
       this.cache.enabledServices = updated;
       await this.storage.set(STORAGE_KEYS.enabledServices, updated);
     }
+    /**
+     * Update the in-memory selection without writing storage (e.g. to adopt a selection another
+     * tab persisted, or roll back after a failed write without clobbering that tab's save).
+     */
+    cacheEnabledServices(services) {
+      this.cache.enabledServices = services;
+    }
     async setEnabledServices(services) {
       this.cache.enabledServices = services;
       await this.storage.set(STORAGE_KEYS.enabledServices, services);
@@ -677,14 +939,12 @@
      */
     async verifySetupSelection(expectedServices) {
       try {
-        const persistedSetupComplete = await this.storage.get(
+        const data = await storageGetMany(this.storage, [
           STORAGE_KEYS.setupComplete,
-          false
-        );
-        const persistedServices = await this.storage.get(
-          STORAGE_KEYS.enabledServices,
-          null
-        );
+          STORAGE_KEYS.enabledServices
+        ]);
+        const persistedSetupComplete = data[STORAGE_KEYS.setupComplete] === true;
+        const persistedServices = Array.isArray(data[STORAGE_KEYS.enabledServices]) ? data[STORAGE_KEYS.enabledServices] : null;
         if (!persistedSetupComplete || !persistedServices) {
           return false;
         }
@@ -699,6 +959,12 @@
     async incrementSetupShowCount() {
       this.cache.setupShowCount++;
       await this.storage.set(STORAGE_KEYS.setupShowCount, this.cache.setupShowCount);
+    }
+    // ==================
+    // Language
+    // ==================
+    getLanguage() {
+      return this.cache.language;
     }
     // ==================
     // SpennID
@@ -717,17 +983,312 @@
     }
   };
 
+  // src/core/host-filter.ts
+  var BLOOM_BITS = 16384;
+  var BLOOM_BYTES = BLOOM_BITS / 8;
+  var BLOOM_HASHES = 7;
+  var BLOOM_MASK = BLOOM_BITS - 1;
+  var BLOOM_BASE64_LENGTH = Math.ceil(BLOOM_BYTES / 3) * 4;
+  function stripWww(host) {
+    const lower = host.toLowerCase();
+    return lower.startsWith("www.") ? lower.slice(4) : lower;
+  }
+  function fnv1a32(str) {
+    let hash = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+  function djb2Hash32(str) {
+    let hash = 5381;
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash << 5) + hash + str.charCodeAt(i) | 0;
+    }
+    return hash >>> 0;
+  }
+  function buildHostBloom(hosts) {
+    const bytes = new Uint8Array(BLOOM_BYTES);
+    for (const host of hosts) {
+      const normalized = stripWww(host);
+      const h1 = fnv1a32(normalized);
+      const h2 = djb2Hash32(normalized) | 1;
+      for (let i = 0; i < BLOOM_HASHES; i++) {
+        const bit = h1 + Math.imul(i, h2) & BLOOM_MASK;
+        bytes[bit >>> 3] = (bytes[bit >>> 3] ?? 0) | 1 << (bit & 7);
+      }
+    }
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+  function testNormalizedHostInBloom(rawBytes, normalizedHost) {
+    const h1 = fnv1a32(normalizedHost);
+    const h2 = djb2Hash32(normalizedHost) | 1;
+    for (let i = 0; i < BLOOM_HASHES; i++) {
+      const bit = h1 + Math.imul(i, h2) & BLOOM_MASK;
+      if ((rawBytes.charCodeAt(bit >>> 3) & 1 << (bit & 7)) === 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function getOwnAlias(domainAliases, host) {
+    if (!Object.hasOwn(domainAliases, host)) {
+      return void 0;
+    }
+    const value = domainAliases[host];
+    return typeof value === "string" && value.length > 0 ? value : void 0;
+  }
+  function mightContainHost(bloomBase64, host, domainAliases) {
+    if (typeof bloomBase64 !== "string" || bloomBase64.length !== BLOOM_BASE64_LENGTH) {
+      return null;
+    }
+    let rawBytes;
+    try {
+      rawBytes = atob(bloomBase64);
+    } catch {
+      return null;
+    }
+    if (rawBytes.length !== BLOOM_BYTES) {
+      return null;
+    }
+    const lower = host.toLowerCase();
+    const noWww = stripWww(lower);
+    if (testNormalizedHostInBloom(rawBytes, noWww)) {
+      return true;
+    }
+    const aliasedHost = getOwnAlias(domainAliases, host) ?? (lower !== host ? getOwnAlias(domainAliases, lower) : void 0);
+    if (aliasedHost) {
+      const aliasNormalized = stripWww(aliasedHost);
+      if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
+        return true;
+      }
+    }
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
+      const aliasNormalized = stripWww(aliasedNoWww);
+      if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function bucketIndexForHost(host) {
+    return fnv1a32(stripWww(host)) % FEED_BUCKET_COUNT;
+  }
+  function getCandidateBucketIndices(currentHost, domainAliases) {
+    const lower = currentHost.toLowerCase();
+    const noWww = stripWww(lower);
+    const indices = [fnv1a32(noWww) % FEED_BUCKET_COUNT];
+    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+    if (aliasedHost) {
+      const aliasIdx = bucketIndexForHost(aliasedHost);
+      if (!indices.includes(aliasIdx)) {
+        indices.push(aliasIdx);
+      }
+    }
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
+      const aliasIdx = bucketIndexForHost(aliasedNoWww);
+      if (!indices.includes(aliasIdx)) {
+        indices.push(aliasIdx);
+      }
+    }
+    return indices;
+  }
+  function getCandidateBucketKeys(currentHost, domainAliases) {
+    return getCandidateBucketIndices(currentHost, domainAliases).map(getFeedBucketKey);
+  }
+
+  // src/core/page-gate.ts
+  var DEFAULT_CASHBACK_PATHS = ["/cashback/", "/shop/", "/reward/"];
+  var ALL_FALLBACK_SERVICE_IDS = Object.keys(SERVICES_FALLBACK);
+  var FALLBACK_REMINDER_BY_HOST = /* @__PURE__ */ new Map();
+  for (const service of Object.values(SERVICES_FALLBACK)) {
+    if (!service.reminderDomain) continue;
+    for (const host of [service.reminderDomain, "www." + service.reminderDomain]) {
+      const existing = FALLBACK_REMINDER_BY_HOST.get(host);
+      if (existing) {
+        existing.push(service);
+      } else {
+        FALLBACK_REMINDER_BY_HOST.set(host, [service]);
+      }
+    }
+  }
+  function checkHostIndexValue(hostIndex, currentHost, domainAliases) {
+    let has;
+    if (typeof hostIndex === "string") {
+      if (hostIndex.length < 2 || !hostIndex.startsWith("\n") || !hostIndex.endsWith("\n")) {
+        return null;
+      }
+      has = (candidate) => hostIndex.includes(`
+${candidate}
+`);
+    } else if (Array.isArray(hostIndex)) {
+      has = (candidate) => hostIndex.includes(candidate);
+    } else {
+      return null;
+    }
+    const lower = currentHost.toLowerCase();
+    const noWww = stripWww(lower);
+    const withWww = "www." + noWww;
+    if (has(noWww) || has(withWww)) {
+      return true;
+    }
+    if (currentHost !== lower && has(currentHost)) {
+      return true;
+    }
+    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+    if (aliasedHost) {
+      const aliasNoWww = stripWww(aliasedHost);
+      if (has(aliasedHost) || has(aliasNoWww) || has("www." + aliasNoWww)) {
+        return true;
+      }
+    }
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
+      const aliasNoWww = stripWww(aliasedNoWww);
+      if (has(aliasedNoWww) || has(aliasNoWww) || has("www." + aliasNoWww)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function isOnCashbackPage(currentHost, pathname, enabledServices, services) {
+    if (services === SERVICES_FALLBACK) {
+      const candidates = FALLBACK_REMINDER_BY_HOST.get(currentHost);
+      if (!candidates) {
+        return { isOnPage: false, service: null };
+      }
+      if (candidates.length === 1) {
+        const service = candidates[0];
+        if (enabledServices.includes(service.id)) {
+          const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
+          if (patterns.some((pattern) => pathname.startsWith(pattern))) {
+            return { isOnPage: true, service };
+          }
+        }
+        return { isOnPage: false, service: null };
+      }
+    }
+    for (const serviceId of enabledServices) {
+      const service = services[serviceId];
+      if (!service?.reminderDomain) continue;
+      const isServiceDomain = currentHost === service.reminderDomain || currentHost === "www." + service.reminderDomain;
+      if (!isServiceDomain) continue;
+      const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
+      if (patterns.some((pattern) => pathname.startsWith(pattern))) {
+        return { isOnPage: true, service };
+      }
+    }
+    return { isOnPage: false, service: null };
+  }
+  async function evaluatePageGate(storage, currentHost, currentPathname) {
+    if (isOnCashbackPage(currentHost, currentPathname, ALL_FALLBACK_SERVICE_IDS, SERVICES_FALLBACK).isOnPage) {
+      return { skip: false };
+    }
+    if (!supportsAtomicBatch(storage)) {
+      const batch2 = await storageGetMany(storage, [
+        STORAGE_KEYS.version,
+        STORAGE_KEYS.setupComplete,
+        STORAGE_KEYS.hostIndex
+      ]);
+      const version2 = batch2[STORAGE_KEYS.version];
+      const setupComplete2 = batch2[STORAGE_KEYS.setupComplete] === true;
+      const isKnown2 = checkHostIndexValue(batch2[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES);
+      if (version2 === CURRENT_VERSION && setupComplete2 && isKnown2 === false) {
+        return { skip: true };
+      }
+      return {
+        skip: false,
+        prefetched: {
+          [STORAGE_KEYS.version]: version2,
+          [STORAGE_KEYS.setupComplete]: batch2[STORAGE_KEYS.setupComplete],
+          [STORAGE_KEYS.hostIndex]: batch2[STORAGE_KEYS.hostIndex]
+        }
+      };
+    }
+    const batch = await storageGetMany(storage, [
+      STORAGE_KEYS.version,
+      STORAGE_KEYS.setupComplete,
+      STORAGE_KEYS.hostBloom
+    ]);
+    const prefetched = {
+      [STORAGE_KEYS.version]: batch[STORAGE_KEYS.version],
+      [STORAGE_KEYS.setupComplete]: batch[STORAGE_KEYS.setupComplete],
+      [STORAGE_KEYS.hostBloom]: batch[STORAGE_KEYS.hostBloom]
+    };
+    const version = batch[STORAGE_KEYS.version];
+    const setupComplete = batch[STORAGE_KEYS.setupComplete] === true;
+    const maybeKnown = mightContainHost(batch[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES);
+    if (maybeKnown !== null) {
+      if (version === CURRENT_VERSION && setupComplete && maybeKnown === false) {
+        return { skip: true };
+      }
+      return { skip: false, prefetched };
+    }
+    if (version !== CURRENT_VERSION || !setupComplete) {
+      return { skip: false, prefetched };
+    }
+    const rawHostIndex = await storage.get(STORAGE_KEYS.hostIndex, null);
+    const isKnown = checkHostIndexValue(rawHostIndex, currentHost, DOMAIN_ALIASES);
+    if (isKnown === false) {
+      return { skip: true };
+    }
+    prefetched[STORAGE_KEYS.hostIndex] = rawHostIndex;
+    return { skip: false, prefetched };
+  }
+  function countVisitAndCheckCooldown(sessionStorage2, currentHost, currentPathname = "/") {
+    const pageVisitKey = `${PAGE_VISIT_COUNT_PREFIX}${currentHost}`;
+    const currentVisits = parseInt(sessionStorage2.get(pageVisitKey) ?? "0", 10);
+    const newVisitCount = currentVisits + 1;
+    sessionStorage2.set(pageVisitKey, newVisitCount.toString());
+    if (newVisitCount <= CONFIG.pageVisitsBeforeCooldown) {
+      return false;
+    }
+    const messageShownKey = getMessageShownKey(currentHost, currentPathname);
+    const messageShownTime = sessionStorage2.get(messageShownKey);
+    if (messageShownTime) {
+      const elapsed = Date.now() - parseInt(messageShownTime, 10);
+      if (elapsed < CONFIG.messageDuration) return true;
+    }
+    return false;
+  }
+
   // src/core/feed.ts
+  function isPlainObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
   function isValidFeed(feed) {
-    return feed !== null && typeof feed === "object" && "merchants" in feed && typeof feed.merchants === "object" && feed.merchants !== null;
+    return feed !== null && typeof feed === "object" && "merchants" in feed && isPlainObject(feed.merchants);
   }
   function isUnifiedFeedFormat(feed) {
     return feed.services !== void 0 && typeof feed.services === "object";
   }
+  function serializeHostIndex(hosts) {
+    const hostList = Array.isArray(hosts) ? hosts : Array.from(hosts);
+    return `
+${hostList.join("\n")}
+`;
+  }
+  function partitionMerchantsByBucket(merchants) {
+    const buckets = Array.from(
+      { length: FEED_BUCKET_COUNT },
+      () => ({})
+    );
+    for (const [hostKey, merchant] of Object.entries(merchants)) {
+      const bucketIdx = bucketIndexForHost(hostKey);
+      buckets[bucketIdx][hostKey] = merchant;
+    }
+    return buckets;
+  }
   var FeedManager = class {
     storage;
     fetcher;
-    cachedFeed = null;
     services = { ...SERVICES_FALLBACK };
     constructor(storage, fetcher) {
       this.storage = storage;
@@ -740,18 +1301,126 @@
       return this.services;
     }
     /**
-     * Get cached feed from storage
+     * Read a generation-consistent feed snapshot.
+     * Uses a single native batched read when getMany is available; falls back to a bounded
+     * generation seqlock (read generation before and after data, retry if it changed) for
+     * adapters whose reads are split across independent get() calls.
      */
-    async getCachedFeed() {
-      const storedTime = await this.storage.get(STORAGE_KEYS.feedTime, null);
-      if (!storedTime) {
-        return null;
+    async readConsistentSnapshot(keys) {
+      if (typeof this.storage.getMany === "function") {
+        const values = await this.storage.getMany([STORAGE_KEYS.feedGeneration, ...keys]);
+        return {
+          values,
+          generation: normalizeFeedGeneration(values[STORAGE_KEYS.feedGeneration])
+        };
       }
-      const elapsed = Date.now() - storedTime;
-      if (elapsed >= CONFIG.cacheDuration) {
-        return null;
+      const MAX_SNAPSHOT_RETRIES = 4;
+      let lastGen = 0;
+      for (let attempt = 0; attempt < MAX_SNAPSHOT_RETRIES; attempt++) {
+        const genBefore = normalizeFeedGeneration(
+          await this.storage.get(STORAGE_KEYS.feedGeneration, 0)
+        );
+        const values = await storageGetMany(this.storage, keys);
+        const genAfter = normalizeFeedGeneration(
+          await this.storage.get(STORAGE_KEYS.feedGeneration, 0)
+        );
+        if (genBefore === genAfter) {
+          return { values, generation: genBefore };
+        }
+        lastGen = genBefore;
+      }
+      return { values: {}, generation: lastGen };
+    }
+    async readCachedFeedWithGeneration() {
+      if (supportsAtomicBatch(this.storage)) {
+        const { values: snapshot, generation } = await this.readConsistentSnapshot([
+          STORAGE_KEYS.feedTime,
+          STORAGE_KEYS.feedServices,
+          ...ALL_FEED_BUCKET_KEYS,
+          STORAGE_KEYS.feedData
+        ]);
+        const storedTime2 = snapshot[STORAGE_KEYS.feedTime];
+        if (typeof storedTime2 !== "number" || storedTime2 <= 0 || Date.now() - storedTime2 >= CONFIG.cacheDuration) {
+          return { feed: null, generation };
+        }
+        const hasAllBuckets = ALL_FEED_BUCKET_KEYS.every((key) => isPlainObject(snapshot[key]));
+        if (hasAllBuckets) {
+          const merchants = {};
+          for (const key of ALL_FEED_BUCKET_KEYS) {
+            Object.assign(merchants, snapshot[key]);
+          }
+          const rawServices = snapshot[STORAGE_KEYS.feedServices];
+          const services = isPlainObject(rawServices) ? rawServices : void 0;
+          if (services) {
+            this.services = mergeServices(services, SERVICES_FALLBACK);
+          }
+          return { feed: { services: services ?? {}, merchants }, generation };
+        }
+        const storedData2 = snapshot[STORAGE_KEYS.feedData];
+        if (isValidFeed(storedData2)) {
+          this.updateServicesFromFeed(storedData2);
+          return { feed: storedData2, generation };
+        }
+        return { feed: null, generation };
+      }
+      const storedTime = await this.storage.get(STORAGE_KEYS.feedTime, null);
+      if (typeof storedTime !== "number" || storedTime <= 0) {
+        return { feed: null, generation: 0 };
+      }
+      if (Date.now() - storedTime >= CONFIG.cacheDuration) {
+        return { feed: null, generation: 0 };
       }
       const storedData = await this.storage.get(STORAGE_KEYS.feedData, null);
+      if (isValidFeed(storedData)) {
+        this.updateServicesFromFeed(storedData);
+        return { feed: storedData, generation: 0 };
+      }
+      return { feed: null, generation: 0 };
+    }
+    /**
+     * Get cached feed from storage (supports both sharded buckets and legacy monolithic cache)
+     */
+    async getCachedFeed() {
+      const { feed } = await this.readCachedFeedWithGeneration();
+      return feed;
+    }
+    extractHostFeedFromBatch(values, isAtomic, bucketKeys) {
+      if (isAtomic && bucketKeys.every((key) => isPlainObject(values[key]))) {
+        const merchants = bucketKeys.length === 1 ? values[bucketKeys[0]] : Object.assign(
+          {},
+          ...bucketKeys.map((key) => values[key])
+        );
+        const rawServices = values[STORAGE_KEYS.feedServices];
+        const services = isPlainObject(rawServices) ? rawServices : void 0;
+        return { services: services ?? {}, merchants };
+      }
+      const storedData = values[STORAGE_KEYS.feedData];
+      if (isValidFeed(storedData)) {
+        return storedData;
+      }
+      return null;
+    }
+    async readCachedHostFeed(currentHost, preloaded) {
+      if (supportsAtomicBatch(this.storage)) {
+        const bucketKeys = getCandidateBucketKeys(currentHost, DOMAIN_ALIASES);
+        const neededKeys = [STORAGE_KEYS.feedServices, ...bucketKeys];
+        const hasNativeBatchRead = typeof this.storage.getMany === "function";
+        const missingKeys = hasNativeBatchRead && preloaded ? neededKeys.filter((key) => !(key in preloaded)) : neededKeys;
+        const source = missingKeys.length === 0 ? preloaded : (await this.readConsistentSnapshot(neededKeys)).values;
+        if (bucketKeys.every((key) => isPlainObject(source[key]))) {
+          const merchants = bucketKeys.length === 1 ? source[bucketKeys[0]] : Object.assign(
+            {},
+            ...bucketKeys.map((key) => source[key])
+          );
+          const rawServices = source[STORAGE_KEYS.feedServices];
+          const services = isPlainObject(rawServices) ? rawServices : void 0;
+          if (services) {
+            this.services = mergeServices(services, SERVICES_FALLBACK);
+          }
+          return { services: services ?? {}, merchants };
+        }
+      }
+      const storedData = preloaded && STORAGE_KEYS.feedData in preloaded ? preloaded[STORAGE_KEYS.feedData] : await this.storage.get(STORAGE_KEYS.feedData, null);
       if (isValidFeed(storedData)) {
         this.updateServicesFromFeed(storedData);
         return storedData;
@@ -759,16 +1428,344 @@
       return null;
     }
     /**
-     * Cache feed data to storage
+     * Get only the relevant merchant bucket(s) for currentHost (from preloaded/sharded cache,
+     * legacy monolithic fallback, or a fresh/conditional network fetch).
+     */
+    async getFeedForHost(currentHost, preloaded) {
+      const isAtomic = supportsAtomicBatch(this.storage);
+      const hasNativeBatchRead = typeof this.storage.getMany === "function";
+      if (!isAtomic || hasNativeBatchRead) {
+        const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await this.storage.get(STORAGE_KEYS.feedTime, null);
+        const hasStoredTime = typeof storedTime === "number" && storedTime > 0;
+        const isFresh = hasStoredTime && Date.now() - storedTime < CONFIG.cacheDuration;
+        if (isFresh) {
+          const cached = await this.readCachedHostFeed(currentHost, preloaded);
+          if (cached) {
+            return cached;
+          }
+        }
+      }
+      const hasConditionalFetch = typeof this.fetcher.fetchFeedConditional === "function";
+      if (isAtomic || hasConditionalFetch) {
+        const bucketKeys = isAtomic ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
+        const dataKeys = isAtomic ? [STORAGE_KEYS.feedServices, ...bucketKeys] : [STORAGE_KEYS.feedData];
+        const snapshotKeys = isAtomic && !hasNativeBatchRead ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedEtag, ...dataKeys, STORAGE_KEYS.feedData] : [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedEtag, ...dataKeys];
+        const { values: snapshot, generation: capturedGeneration } = await this.readConsistentSnapshot(snapshotKeys);
+        const snapshotFeed = this.extractHostFeedFromBatch(snapshot, isAtomic, bucketKeys);
+        const latestTime = snapshot[STORAGE_KEYS.feedTime];
+        if (snapshotFeed && typeof latestTime === "number" && latestTime > 0 && Date.now() - latestTime < CONFIG.cacheDuration) {
+          this.updateServicesFromFeed(snapshotFeed);
+          return snapshotFeed;
+        }
+        if (hasConditionalFetch) {
+          let staleCached = null;
+          let storedEtag;
+          const rawEtag = snapshot[STORAGE_KEYS.feedEtag];
+          if (snapshotFeed && typeof rawEtag === "string" && rawEtag.trim().length > 0) {
+            staleCached = snapshotFeed;
+            storedEtag = rawEtag.trim();
+          }
+          const conditional = await this.fetcher.fetchFeedConditional(
+            CONFIG.feedUrl,
+            storedEtag,
+            capturedGeneration
+          );
+          if (conditional?.notModified && staleCached && storedEtag) {
+            const refreshItems = {
+              [STORAGE_KEYS.feedTime]: Date.now()
+            };
+            const responseEtag = typeof conditional.etag === "string" && conditional.etag.trim().length > 0 ? conditional.etag.trim() : null;
+            if (responseEtag && responseEtag !== storedEtag) {
+              refreshItems[STORAGE_KEYS.feedEtag] = responseEtag;
+            }
+            let outcome = "error";
+            let conflictGeneration = capturedGeneration;
+            try {
+              const commit = await storageCommitFeedCache(
+                this.storage,
+                STORAGE_KEYS.feedGeneration,
+                capturedGeneration,
+                refreshItems
+              );
+              outcome = commit.committed ? "committed" : "conflict";
+              conflictGeneration = commit.generation;
+            } catch {
+              outcome = "error";
+            }
+            if (outcome === "error") {
+              const genValues = await storageGetMany(this.storage, [STORAGE_KEYS.feedGeneration]);
+              const persistedGen = genValues[STORAGE_KEYS.feedGeneration];
+              if (persistedGen === void 0 || persistedGen === null) {
+                outcome = "conflict";
+              } else {
+                conflictGeneration = normalizeFeedGeneration(persistedGen);
+                if (conflictGeneration !== capturedGeneration) {
+                  outcome = "conflict";
+                }
+              }
+            }
+            if (outcome !== "committed") {
+              const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+              if (newer) {
+                return newer;
+              }
+              if (outcome === "conflict") {
+                const retry = await this.fetcher.fetchFeedConditional(
+                  CONFIG.feedUrl,
+                  void 0,
+                  conflictGeneration
+                );
+                if (retry && !retry.notModified && isValidFeed(retry.feed)) {
+                  if (retry.fromFallback) {
+                    const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+                    if (fresher) {
+                      return fresher;
+                    }
+                    this.updateServicesFromFeed(retry.feed);
+                    return retry.feed;
+                  }
+                  return this.storeAndSliceFeed(
+                    currentHost,
+                    retry.feed,
+                    retry.etag,
+                    conflictGeneration,
+                    isAtomic,
+                    bucketKeys,
+                    dataKeys
+                  );
+                }
+                return null;
+              }
+            }
+            this.updateServicesFromFeed(staleCached);
+            return staleCached;
+          }
+          if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
+            if (conditional.fromFallback) {
+              return this.useFallbackFeed(
+                currentHost,
+                conditional.feed,
+                snapshotFeed,
+                capturedGeneration,
+                isAtomic,
+                bucketKeys,
+                dataKeys
+              );
+            }
+            return this.storeAndSliceFeed(
+              currentHost,
+              conditional.feed,
+              conditional.etag,
+              capturedGeneration,
+              isAtomic,
+              bucketKeys,
+              dataKeys
+            );
+          }
+          return null;
+        }
+        const feed2 = await this.fetcher.fetchFeed(
+          CONFIG.feedUrl,
+          void 0,
+          capturedGeneration
+        );
+        if (feed2 && isValidFeed(feed2)) {
+          return this.storeAndSliceFeed(
+            currentHost,
+            feed2,
+            null,
+            capturedGeneration,
+            isAtomic,
+            bucketKeys,
+            dataKeys
+          );
+        }
+        return null;
+      }
+      const feed = await this.fetcher.fetchFeed(CONFIG.feedUrl);
+      if (feed && isValidFeed(feed)) {
+        await this.cacheMonolithicFeed(feed);
+        return feed;
+      }
+      return null;
+    }
+    async readFreshHostFeed(isAtomic, bucketKeys, dataKeys) {
+      const { values: current } = await this.readConsistentSnapshot([
+        STORAGE_KEYS.feedTime,
+        ...dataKeys
+      ]);
+      const currentTime = current[STORAGE_KEYS.feedTime];
+      if (typeof currentTime === "number" && currentTime > 0 && Date.now() - currentTime < CONFIG.cacheDuration) {
+        const newerFeed = this.extractHostFeedFromBatch(current, isAtomic, bucketKeys);
+        if (newerFeed) {
+          this.updateServicesFromFeed(newerFeed);
+          return newerFeed;
+        }
+      }
+      return null;
+    }
+    /**
+     * GitHub was unreachable and the worker returned the packaged feed. Cache the result for
+     * CONFIG.fallbackCacheDuration so later pages don't each wait out the retry backoff: keep the
+     * stale remote feed when there is one (migration clears the cache on every upgrade, so it is
+     * always newer than the packaged copy), otherwise cache the packaged feed. Both commits are
+     * generation-checked, so neither can overwrite a feed another tab just fetched or revive a
+     * cleared cache.
+     */
+    async useFallbackFeed(currentHost, packaged, staleFeed, expectedGeneration, isAtomic, bucketKeys, dataKeys) {
+      const feedTime = Date.now() - CONFIG.cacheDuration + CONFIG.fallbackCacheDuration;
+      if (!staleFeed) {
+        return this.storeAndSliceFeed(
+          currentHost,
+          packaged,
+          null,
+          expectedGeneration,
+          isAtomic,
+          bucketKeys,
+          dataKeys,
+          feedTime
+        );
+      }
+      let committed = false;
+      try {
+        const commit = await storageCommitFeedCache(
+          this.storage,
+          STORAGE_KEYS.feedGeneration,
+          expectedGeneration,
+          { [STORAGE_KEYS.feedTime]: feedTime }
+        );
+        committed = commit.committed;
+      } catch {
+      }
+      if (committed) {
+        this.updateServicesFromFeed(staleFeed);
+        return staleFeed;
+      }
+      const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+      if (newer) {
+        return newer;
+      }
+      this.updateServicesFromFeed(packaged);
+      return packaged;
+    }
+    async storeAndSliceFeed(currentHost, feed, etag, expectedGeneration, isAtomic, bucketKeys, dataKeys, feedTime = Date.now()) {
+      if (isAtomic) {
+        const buckets = partitionMerchantsByBucket(feed.merchants);
+        const status2 = await this.commitShardedFeed(
+          feed,
+          buckets,
+          etag,
+          expectedGeneration,
+          feedTime
+        );
+        if (status2 !== "committed") {
+          const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+          if (newer) {
+            return newer;
+          }
+          this.updateServicesFromFeed(feed);
+        }
+        const bucketIndices = getCandidateBucketIndices(currentHost, DOMAIN_ALIASES);
+        const merchants = bucketIndices.length === 1 ? buckets[bucketIndices[0]] : Object.assign({}, ...bucketIndices.map((idx) => buckets[idx]));
+        return { services: feed.services, merchants };
+      }
+      const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
+      const hosts = feed.merchants ? Object.keys(feed.merchants) : [];
+      let status = "error";
+      try {
+        const result = await storageCommitFeedCache(
+          this.storage,
+          STORAGE_KEYS.feedGeneration,
+          expectedGeneration,
+          {
+            [STORAGE_KEYS.feedData]: feed,
+            [STORAGE_KEYS.feedTime]: feedTime,
+            [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
+            [STORAGE_KEYS.feedEtag]: normalizedEtag
+          }
+        );
+        status = result.committed ? "committed" : "conflict";
+      } catch {
+        status = "error";
+      }
+      if (status !== "committed") {
+        const newer = await this.readFreshHostFeed(false, [], dataKeys);
+        if (newer) {
+          return newer;
+        }
+      }
+      this.updateServicesFromFeed(feed);
+      return feed;
+    }
+    /**
+     * Clear all persisted feed cache keys through the same single writer used for commits,
+     * advancing the cache generation so in-flight refreshes cannot revive cleared data.
+     */
+    async clearCache() {
+      await storageClearFeedCache(this.storage, STORAGE_KEYS.feedGeneration, [...ALL_FEED_CACHE_KEYS]);
+    }
+    /**
+     * Cache feed data to storage.
+     * Uses 32 host-sharded buckets + Bloom filter + services map only when the adapter
+     * supports atomic batch writes (setMany); otherwise keeps the feed monolithic so
+     * interleaved refreshes cannot mix keys from different feed versions.
      */
     async cacheFeed(data) {
+      if (supportsAtomicBatch(this.storage)) {
+        const buckets = partitionMerchantsByBucket(data.merchants ?? {});
+        const status = await this.commitShardedFeed(data, buckets, null, null);
+        if (status !== "committed") {
+          this.updateServicesFromFeed(data);
+        }
+      } else {
+        await this.cacheMonolithicFeed(data);
+      }
+    }
+    async commitShardedFeed(data, buckets, etag = null, expectedGeneration = null, feedTime = Date.now()) {
+      if (!supportsAtomicBatch(this.storage)) {
+        await this.cacheMonolithicFeed(data);
+        return "committed";
+      }
+      try {
+        const hosts = data.merchants ? Object.keys(data.merchants) : [];
+        const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
+        const items = {
+          [STORAGE_KEYS.feedTime]: feedTime,
+          [STORAGE_KEYS.feedServices]: data.services ?? {},
+          [STORAGE_KEYS.hostBloom]: buildHostBloom(hosts),
+          [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
+          [STORAGE_KEYS.feedEtag]: normalizedEtag
+        };
+        for (let i = 0; i < FEED_BUCKET_COUNT; i++) {
+          items[getFeedBucketKey(i)] = buckets[i];
+        }
+        const result = await storageCommitFeedCache(
+          this.storage,
+          STORAGE_KEYS.feedGeneration,
+          expectedGeneration,
+          items,
+          [STORAGE_KEYS.feedData]
+        );
+        if (result.committed) {
+          this.updateServicesFromFeed(data);
+          return "committed";
+        }
+        return "conflict";
+      } catch {
+        return "error";
+      }
+    }
+    async cacheMonolithicFeed(data) {
+      this.updateServicesFromFeed(data);
       try {
         await this.storage.set(STORAGE_KEYS.feedData, data);
         await this.storage.set(STORAGE_KEYS.feedTime, Date.now());
         if (data.merchants) {
-          await this.storage.set(STORAGE_KEYS.hostIndex, Object.keys(data.merchants));
+          await this.storage.set(
+            STORAGE_KEYS.hostIndex,
+            serializeHostIndex(Object.keys(data.merchants))
+          );
         }
-        this.updateServicesFromFeed(data);
       } catch {
       }
     }
@@ -781,21 +1778,33 @@
       }
     }
     /**
-     * Get feed (from cache or fetch)
+     * Get full feed (from cache or fetch) without pinning it in memory long-term
      */
     async getFeed() {
-      if (this.cachedFeed) {
-        return this.cachedFeed;
-      }
-      const cached = await this.getCachedFeed();
+      const { feed: cached, generation: capturedGeneration } = await this.readCachedFeedWithGeneration();
       if (cached) {
-        this.cachedFeed = cached;
         return cached;
       }
-      const feed = await this.fetcher.fetchFeed(CONFIG.feedUrl);
+      const isAtomic = supportsAtomicBatch(this.storage);
+      const feed = await this.fetcher.fetchFeed(
+        CONFIG.feedUrl,
+        void 0,
+        isAtomic ? capturedGeneration : void 0
+      );
       if (feed && isValidFeed(feed)) {
-        await this.cacheFeed(feed);
-        this.cachedFeed = feed;
+        if (isAtomic) {
+          const buckets = partitionMerchantsByBucket(feed.merchants ?? {});
+          const status = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
+          if (status !== "committed") {
+            const newer = await this.getCachedFeed();
+            if (newer) {
+              return newer;
+            }
+            this.updateServicesFromFeed(feed);
+          }
+        } else {
+          await this.cacheMonolithicFeed(feed);
+        }
         return feed;
       }
       return null;
@@ -803,57 +1812,50 @@
   };
   async function isKnownMerchantHost(storage, currentHost, domainAliases) {
     const hostIndex = await storage.get(STORAGE_KEYS.hostIndex, null);
-    if (!Array.isArray(hostIndex)) {
-      return null;
-    }
-    const hostSet = new Set(hostIndex);
-    const noWww = currentHost.replace(/^www\./, "");
-    if (hostSet.has(currentHost) || hostSet.has(noWww) || hostSet.has("www." + noWww)) {
-      return true;
-    }
-    const aliasedHost = domainAliases[currentHost];
-    if (aliasedHost && hostSet.has(aliasedHost)) {
-      return true;
-    }
-    const aliasedNoWww = domainAliases[noWww];
-    if (aliasedNoWww && hostSet.has(aliasedNoWww)) {
-      return true;
-    }
-    return false;
+    return checkHostIndexValue(hostIndex, currentHost, domainAliases);
   }
 
   // src/core/merchant-matching.ts
+  var WHITESPACE_RE = /\s/g;
+  var RANGE_NUMBER_RE = /\d+\s*[-\u2013]\s*\d+/;
+  var VARIABLE_PREFIX_RE = /^(opptil|opp til|up to)\s*/i;
+  var RANGE_PERCENT_RE = /(\d+[,.]?\d*)\s*[-\u2013]\s*(\d+[,.]?\d*)\s*%/;
+  var PERCENT_RE = /(\d+[,.]?\d*)\s*%/;
+  var POINTS_PER_SPEND_RE = /^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}[^/]*\/\s*([\d\s]+(?:[,.]\d+)?)\s*kr/iu;
+  var FIXED_POINTS_RE = /^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}/iu;
+  var FIXED_KR_RE = /(\d+[,.]?\d*)\s*kr/i;
+  var TRAILING_SLASHES_RE = /\/+$/;
   function parseNorwegianNumber(text) {
-    return parseFloat(text.replace(/\s/g, "").replace(",", "."));
+    return parseFloat(text.replace(WHITESPACE_RE, "").replace(",", "."));
   }
   function parseCashbackRate(description, pointValueNok) {
     if (!description) return { value: 0, type: "percent", isVariable: false };
     const normalized = description.toLowerCase().trim();
-    const isVariable = normalized.startsWith("opptil") || normalized.startsWith("opp til") || normalized.startsWith("up to") || /\d+\s*[-\u2013]\s*\d+/.test(normalized);
-    const cleanDesc = description.replace(/^(opptil|opp til|up to)\s*/i, "").trim();
-    const rangePercentMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*[-\u2013]\s*(\d+[,.]?\d*)\s*%/);
+    const isVariable = normalized.startsWith("opptil") || normalized.startsWith("opp til") || normalized.startsWith("up to") || RANGE_NUMBER_RE.test(normalized);
+    const cleanDesc = description.replace(VARIABLE_PREFIX_RE, "").trim();
+    const rangePercentMatch = cleanDesc.match(RANGE_PERCENT_RE);
     if (rangePercentMatch?.[2]) {
       const value = parseFloat(rangePercentMatch[2].replace(",", "."));
       return { value, type: "percent", isVariable };
     }
-    const percentMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*%/);
+    const percentMatch = cleanDesc.match(PERCENT_RE);
     if (percentMatch?.[1]) {
       const value = parseFloat(percentMatch[1].replace(",", "."));
       return { value, type: "percent", isVariable };
     }
     if (pointValueNok) {
-      const rateMatch = cleanDesc.match(/^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}[^/]*\/\s*([\d\s]+(?:[,.]\d+)?)\s*kr/iu);
+      const rateMatch = cleanDesc.match(POINTS_PER_SPEND_RE);
       if (rateMatch?.[1] && rateMatch[2]) {
         const points = parseNorwegianNumber(rateMatch[1]);
         const spend = parseNorwegianNumber(rateMatch[2]);
         return { value: points * pointValueNok / spend * 100, type: "percent", isVariable };
       }
-      const pointsMatch = cleanDesc.match(/^([\d\s]+(?:[,.]\d+)?)\s*(?!kr)\p{L}/iu);
+      const pointsMatch = cleanDesc.match(FIXED_POINTS_RE);
       if (pointsMatch?.[1]) {
         return { value: parseNorwegianNumber(pointsMatch[1]) * pointValueNok, type: "fixed", isVariable };
       }
     }
-    const fixedMatch = cleanDesc.match(/(\d+[,.]?\d*)\s*kr/i);
+    const fixedMatch = cleanDesc.match(FIXED_KR_RE);
     if (fixedMatch?.[1]) {
       const value = parseFloat(fixedMatch[1].replace(",", "."));
       return { value, type: "fixed", isVariable };
@@ -879,11 +1881,12 @@
     if (merchants[host]) {
       return merchants[host];
     }
-    const noWww = host.replace(/^www\./, "");
-    if (noWww !== host && merchants[noWww]) {
-      return merchants[noWww];
-    }
-    if (!host.startsWith("www.")) {
+    if (host.startsWith("www.")) {
+      const noWww = host.slice(4);
+      if (merchants[noWww]) {
+        return merchants[noWww];
+      }
+    } else {
       const withWww = "www." + host;
       if (merchants[withWww]) {
         return merchants[withWww];
@@ -893,32 +1896,17 @@
   }
   function normalizePathPrefix(pathname, caseSensitive = false) {
     const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-    const withoutTrailingSlash = normalized.replace(/\/+$/, "") || "/";
+    const withoutTrailingSlash = normalized.replace(TRAILING_SLASHES_RE, "") || "/";
     return caseSensitive ? withoutTrailingSlash : withoutTrailingSlash.toLowerCase();
   }
-  function offerMatchesPath(offer, currentPathname) {
-    if (!offer.matchPathPrefix) {
-      return true;
-    }
-    const caseSensitive = Boolean(offer.matchPathCaseSensitive);
-    const currentPath = normalizePathPrefix(currentPathname, caseSensitive);
-    const offerPath = normalizePathPrefix(offer.matchPathPrefix, caseSensitive);
+  function offerMatchesNormalizedPath(offerPath, currentPath) {
     if (offerPath === "/") {
       return currentPath === "/";
     }
     return currentPath === offerPath || currentPath.startsWith(`${offerPath}/`);
   }
-  function getOfferPathSpecificity(offer) {
-    if (!offer.matchPathPrefix) {
-      return -1;
-    }
-    return normalizePathPrefix(
-      offer.matchPathPrefix,
-      Boolean(offer.matchPathCaseSensitive)
-    ).length;
-  }
   function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_FALLBACK, currentPathname = "/") {
-    if (!feed?.merchants) {
+    if (!feed?.merchants || enabledServices.length === 0) {
       return null;
     }
     const { merchants } = feed;
@@ -930,9 +1918,8 @@
         merchant = tryHost(merchants, aliasedHost);
       }
     }
-    if (!merchant) {
-      const noWwwHost = currentHost.replace(/^www\./, "");
-      const aliasedNoWww = DOMAIN_ALIASES[noWwwHost];
+    if (!merchant && currentHost.startsWith("www.")) {
+      const aliasedNoWww = DOMAIN_ALIASES[currentHost.slice(4)];
       if (aliasedNoWww) {
         merchant = tryHost(merchants, aliasedNoWww);
       }
@@ -941,23 +1928,67 @@
       return null;
     }
     if (isUnified && merchant.offers) {
-      const availableOffers = merchant.offers.filter(
-        (offer) => enabledServices.includes(offer.serviceId) && offerMatchesPath(offer, currentPathname)
-      );
-      if (availableOffers.length === 0) {
+      const offers = merchant.offers;
+      if (offers.length === 0) {
         return null;
       }
-      availableOffers.sort((a, b) => {
-        const specificityA = getOfferPathSpecificity(a);
-        const specificityB = getOfferPathSpecificity(b);
-        if (specificityA !== specificityB) {
-          return specificityB - specificityA;
+      const enabledSet = offers.length > 1 ? new Set(enabledServices) : null;
+      let normalizedCurrentLower = null;
+      let normalizedCurrentSensitive = null;
+      let bestOffer = null;
+      let bestSpecificity = -1;
+      let bestRate = null;
+      for (let i = 0; i < offers.length; i++) {
+        const offer = offers[i];
+        const isEnabled = enabledSet ? enabledSet.has(offer.serviceId) : enabledServices.includes(offer.serviceId);
+        if (!isEnabled) {
+          continue;
         }
-        const rateA = parseCashbackRate(a.cashbackDescription, services[a.serviceId]?.pointValueNok);
-        const rateB = parseCashbackRate(b.cashbackDescription, services[b.serviceId]?.pointValueNok);
-        return compareCashbackRates(rateA, rateB);
-      });
-      const bestOffer = availableOffers[0];
+        let specificity = -1;
+        if (offer.matchPathPrefix) {
+          const caseSensitive = Boolean(offer.matchPathCaseSensitive);
+          let currentPath;
+          if (caseSensitive) {
+            normalizedCurrentSensitive ??= normalizePathPrefix(currentPathname, true);
+            currentPath = normalizedCurrentSensitive;
+          } else {
+            normalizedCurrentLower ??= normalizePathPrefix(currentPathname, false);
+            currentPath = normalizedCurrentLower;
+          }
+          const offerPath = normalizePathPrefix(offer.matchPathPrefix, caseSensitive);
+          if (!offerMatchesNormalizedPath(offerPath, currentPath)) {
+            continue;
+          }
+          specificity = offerPath.length;
+        }
+        if (!bestOffer) {
+          bestOffer = offer;
+          bestSpecificity = specificity;
+          continue;
+        }
+        if (specificity !== bestSpecificity) {
+          if (specificity > bestSpecificity) {
+            bestOffer = offer;
+            bestSpecificity = specificity;
+            bestRate = null;
+          }
+          continue;
+        }
+        if (!bestRate) {
+          bestRate = parseCashbackRate(
+            bestOffer.cashbackDescription,
+            services[bestOffer.serviceId]?.pointValueNok
+          );
+        }
+        const candidateRate = parseCashbackRate(
+          offer.cashbackDescription,
+          services[offer.serviceId]?.pointValueNok
+        );
+        if (compareCashbackRates(candidateRate, bestRate) < 0) {
+          bestOffer = offer;
+          bestRate = candidateRate;
+        }
+      }
       if (!bestOffer) {
         return null;
       }
@@ -1003,51 +2034,91 @@
   }
 
   // src/main.ts
-  async function canSkipPage(storage, currentHost, currentPathname) {
-    const allServiceIds = Object.keys(SERVICES_FALLBACK);
-    if (isOnCashbackPage(currentHost, currentPathname, allServiceIds, SERVICES_FALLBACK).isOnPage) {
-      return false;
-    }
-    const [version, setupComplete, isKnownHost] = await Promise.all([
-      storage.get(STORAGE_KEYS.version, null),
-      storage.get(STORAGE_KEYS.setupComplete, false),
-      isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES)
-    ]);
-    return version === CURRENT_VERSION && setupComplete && isKnownHost === false;
-  }
-  function countVisitAndCheckCooldown(sessionStorage2, currentHost, currentPathname = "/") {
-    const pageVisitKey = `${PAGE_VISIT_COUNT_PREFIX}${currentHost}`;
-    const currentVisits = parseInt(sessionStorage2.get(pageVisitKey) ?? "0", 10);
-    const newVisitCount = currentVisits + 1;
-    sessionStorage2.set(pageVisitKey, newVisitCount.toString());
-    if (newVisitCount <= CONFIG.pageVisitsBeforeCooldown) {
-      return false;
-    }
-    const messageShownKey = getMessageShownKey(currentHost, currentPathname);
-    const messageShownTime = sessionStorage2.get(messageShownKey);
-    if (messageShownTime) {
-      const elapsed = Date.now() - parseInt(messageShownTime, 10);
-      if (elapsed < CONFIG.messageDuration) return true;
-    }
-    return false;
-  }
   function markMessageShown(sessionStorage2, currentHost, currentPathname = "/") {
     const messageShownKey = getMessageShownKey(currentHost, currentPathname);
     sessionStorage2.set(messageShownKey, Date.now().toString());
   }
-  async function initialize(adapters, currentHost, currentPathname = "/") {
+  async function initialize(adapters, currentHost, currentPathname = "/", prefetched) {
     const { storage, fetcher, i18n } = adapters;
     const settings = new Settings(storage, currentHost);
-    await settings.load();
+    const useShardedCache = supportsAtomicBatch(storage);
+    const canPreloadShardedFeed = useShardedCache && typeof storage.getMany === "function";
+    const candidateBucketKeys = canPreloadShardedFeed ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
+    let preloaded;
+    if (prefetched && STORAGE_KEYS.version in prefetched) {
+      if (prefetched[STORAGE_KEYS.version] !== CURRENT_VERSION) {
+        await settings.load(prefetched);
+      } else {
+        const hostMightMatch = useShardedCache ? mightContainHost(prefetched[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) !== false : checkHostIndexValue(prefetched[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES) !== false;
+        const keysToFetch = [];
+        for (const key of SETTINGS_STORAGE_KEYS) {
+          if (!(key in prefetched)) {
+            keysToFetch.push(key);
+          }
+        }
+        if (hostMightMatch) {
+          const feedKeys = canPreloadShardedFeed ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys] : useShardedCache ? [] : [STORAGE_KEYS.feedTime];
+          for (const key of feedKeys) {
+            if (!(key in prefetched)) {
+              keysToFetch.push(key);
+            }
+          }
+        }
+        const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
+        preloaded = { ...prefetched };
+        for (const key of keysToFetch) {
+          preloaded[key] = fetched[key];
+        }
+        await settings.load(preloaded);
+      }
+    } else {
+      const base = prefetched ?? {};
+      const desiredKeys = canPreloadShardedFeed ? [
+        STORAGE_KEYS.version,
+        ...SETTINGS_STORAGE_KEYS,
+        STORAGE_KEYS.hostBloom,
+        STORAGE_KEYS.feedTime,
+        STORAGE_KEYS.feedServices,
+        ...candidateBucketKeys
+      ] : useShardedCache ? [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostBloom] : [
+        STORAGE_KEYS.version,
+        ...SETTINGS_STORAGE_KEYS,
+        STORAGE_KEYS.hostIndex,
+        STORAGE_KEYS.feedTime
+      ];
+      const keysToFetch = desiredKeys.filter((key) => !(key in base));
+      const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
+      const combined = { ...base };
+      for (const key of keysToFetch) {
+        combined[key] = fetched[key];
+      }
+      await settings.load(combined);
+      if (combined[STORAGE_KEYS.version] === CURRENT_VERSION) {
+        preloaded = combined;
+      }
+    }
     if (settings.isSiteHidden(currentHost) || settings.isSiteBlacklisted(currentHost)) {
       return { status: "blocked" };
     }
     const feedManager = new FeedManager(storage, fetcher);
-    const isKnown = await isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES);
-    if (isKnown === false) {
+    let bloomCheck = useShardedCache && preloaded ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
+    if (bloomCheck === false && !settings.isSetupComplete()) {
+      const freshBloom = await storage.get(STORAGE_KEYS.hostBloom, null);
+      bloomCheck = mightContainHost(freshBloom, currentHost, DOMAIN_ALIASES);
+      if (bloomCheck !== false && preloaded) {
+        preloaded = void 0;
+      }
+    }
+    if (bloomCheck === false) {
       return { status: "no-match", settings };
     }
-    const feed = await feedManager.getFeed();
+    if (bloomCheck === null) {
+      const isKnown = preloaded && STORAGE_KEYS.hostIndex in preloaded ? checkHostIndexValue(preloaded[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES) : await isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES);
+      if (isKnown === false) {
+        return { status: "no-match", settings };
+      }
+    }
+    const feed = await feedManager.getFeedForHost(currentHost, preloaded);
     if (!feed) {
       return { status: "no-match", settings };
     }
@@ -1057,880 +2128,21 @@
     if (!match) {
       return { status: "no-match", settings };
     }
-    const lang = await storage.get(STORAGE_KEYS.language, "no");
-    await i18n.loadMessages(lang);
+    await i18n.loadMessages(settings.getLanguage());
     return { status: "match", settings, feedManager, match };
-  }
-  var DEFAULT_CASHBACK_PATHS = ["/cashback/", "/shop/", "/reward/"];
-  function isOnCashbackPage(currentHost, pathname, enabledServices, services) {
-    for (const serviceId of enabledServices) {
-      const service = services[serviceId];
-      if (!service?.reminderDomain) continue;
-      const isServiceDomain = currentHost === service.reminderDomain || currentHost === "www." + service.reminderDomain;
-      const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
-      const isCashbackPath = patterns.some((pattern) => pathname.startsWith(pattern));
-      if (isServiceDomain && isCashbackPath) {
-        return { isOnPage: true, service };
-      }
-    }
-    return { isOnPage: false, service: null };
   }
 
   // src/ui/styles/base.css
-  var base_default = `/**
- * Base CSS for BonusVarsler notifications
- * Shared styles for all notification types
- */
-
-:host {
-    all: initial;
-    font-family: 'Segoe UI', system-ui, sans-serif;
-    font-size: 15px;
-    line-height: 1.6;
-    --bg: #fff;
-    --bg-transparent: rgba(255, 255, 255, 0.97);
-    --bg-header: #f3f3f3;
-    --border: #ececec;
-    --text: #333;
-    --text-muted: #666;
-    --accent: #4D4DFF;
-    --accent-hover: #3232ff;
-    --shadow: rgba(0,0,0,0.3);
-    --info-bg: #ccc;
-    --btn-bg: #e8e8e8;
-    --btn-bg-active: #4D4DFF;
-    color: var(--text);
-}
-
-:host(.tbvl-dark) {
-    --bg: #2a2a2a;
-    --bg-transparent: rgba(42, 42, 42, 0.97);
-    --bg-header: #363636;
-    --border: #4a4a4a;
-    --text: #e0e0e0;
-    --text-muted: #a0a0a0;
-    --accent: #8c8cff;
-    --accent-hover: #7a7aff;
-    --shadow: rgba(0,0,0,0.4);
-    --info-bg: #5a5a5a;
-    --btn-bg: #4a4a4a;
-    --btn-bg-active: #8c8cff;
-}
-
-@media (prefers-color-scheme: dark) {
-    :host(.tbvl-system) {
-        --bg: #2a2a2a;
-        --bg-transparent: rgba(42, 42, 42, 0.97);
-        --bg-header: #363636;
-        --border: #4a4a4a;
-        --text: #e0e0e0;
-        --text-muted: #a0a0a0;
-        --accent: #8c8cff;
-        --accent-hover: #7a7aff;
-        --shadow: rgba(0,0,0,0.4);
-        --info-bg: #5a5a5a;
-        --btn-bg: #4a4a4a;
-        --btn-bg-active: #8c8cff;
-    }
-}
-
-:host *,
-:host *::before,
-:host *::after {
-    all: revert;
-    box-sizing: border-box;
-    font-family: 'Segoe UI', system-ui, sans-serif !important;
-    font-size: inherit;
-    line-height: inherit;
-    letter-spacing: normal;
-    word-spacing: normal;
-    text-transform: none;
-    text-indent: 0;
-    text-shadow: none;
-    text-decoration: none;
-    text-align: left;
-    white-space: normal;
-    font-style: normal;
-    font-weight: normal;
-    font-variant: normal;
-    color: inherit;
-    background: transparent;
-    border: none;
-    margin: 0;
-    padding: 0;
-    outline: none;
-    vertical-align: baseline;
-    float: none;
-    clear: none;
-    direction: ltr;
-    visibility: visible;
-    opacity: 1;
-    filter: none;
-    transform: none;
-    pointer-events: auto;
-}
-
-/* Restore accessible focus indicators for keyboard users */
-:host button:focus-visible,
-:host a:focus-visible,
-:host [tabindex]:focus-visible,
-:host [role="button"]:focus-visible,
-:host [role="switch"]:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-
-/* Container */
-.container {
-    position: fixed;
-    z-index: 2147483647;
-    width: 360px;
-    max-width: calc(100vw - 40px);
-    background: var(--bg);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px var(--shadow);
-    overflow: hidden;
-    transition: top 0.3s ease, bottom 0.3s ease, left 0.3s ease, right 0.3s ease;
-}
-
-.container.animate-in {
-    animation: slideIn 0.4s ease-out;
-}
-
-.container.dragging {
-    transition: none;
-    opacity: 0.9;
-}
-
-.container.snapping {
-    transition: left 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94),
-                top 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-/* Position classes */
-.container.bottom-right { bottom: 20px; right: 20px; }
-.container.bottom-left { bottom: 20px; left: 20px; }
-.container.top-right { top: 20px; right: 20px; }
-.container.top-left { top: 20px; left: 20px; }
-
-@keyframes slideIn {
-    from { opacity: 0; transform: translateY(40px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-/* Header */
-.header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 12px 16px;
-    background: var(--bg-header);
-    border-bottom: 1px solid var(--border);
-    user-select: none;
-}
-
-.logo {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 18px;
-    font-weight: 700;
-    color: var(--text);
-    letter-spacing: -0.5px;
-}
-
-.logo-icon {
-    display: inline-block;
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    object-fit: contain;
-}
-
-.header-right {
-    display: flex;
-    align-items: center;
-}
-
-/* Close button */
-.close-btn {
-    width: 22px;
-    height: 22px;
-    cursor: pointer;
-    transition: transform 0.2s;
-    position: relative;
-    border: none;
-    background: transparent;
-    padding: 0;
-}
-
-.close-btn::before,
-.close-btn::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 16px;
-    height: 2px;
-    background: var(--text-muted);
-    border-radius: 1px;
-}
-
-.close-btn::before {
-    transform: translate(-50%, -50%) rotate(45deg);
-}
-
-.close-btn::after {
-    transform: translate(-50%, -50%) rotate(-45deg);
-}
-
-.close-btn:hover {
-    transform: scale(1.15);
-}
-
-.close-btn:hover::before,
-.close-btn:hover::after {
-    background: var(--text);
-}
-
-/* Body */
-.body {
-    padding: 16px;
-    max-height: 540px;
-    opacity: 1;
-    overflow-y: auto;
-    transition: max-height 0.3s ease, opacity 0.2s ease, padding 0.3s ease;
-}
-`;
+  var base_default = `:host{all:initial;direction:ltr;text-align:left;font-family:'Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.6;--bg:#fff;--bg-transparent:rgba(255,255,255,0.97);--bg-header:#f3f3f3;--border:#ececec;--text:#333;--text-muted:#666;--accent:#4D4DFF;--accent-hover:#3232ff;--shadow:rgba(0,0,0,0.3);--info-bg:#ccc;--btn-bg:#e8e8e8;--btn-bg-active:#4D4DFF;color:var(--text)}:host(.tbvl-dark){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}@media (prefers-color-scheme:dark){:host(.tbvl-system){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}}*,*::before,*::after{box-sizing:border-box}button,input{font-family:inherit;font-size:inherit;line-height:inherit;color:inherit;margin:0}button{background:transparent;border:none;padding:0;text-align:left}a{color:inherit;text-decoration:none}p,ol,li{margin:0;padding:0}button,a,input,[tabindex],[role="button"],[role="switch"]{outline:none}:host button:focus-visible,:host a:focus-visible,:host [tabindex]:focus-visible,:host [role="button"]:focus-visible,:host [role="switch"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.container{position:fixed;z-index:2147483647;width:360px;max-width:calc(100vw - 40px);background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:16px;line-height:normal;font-weight:400;direction:ltr;text-align:left;border-radius:8px;box-shadow:0 8px 24px var(--shadow);overflow:hidden}.container.animate-in{animation:slideIn 0.4s ease-out}.container.dragging{transition:none;opacity:0.9}.container.snapping{transition:transform 0.35s cubic-bezier(0.25,0.46,0.45,0.94)}.container.bottom-right{bottom:20px;right:20px}.container.bottom-left{bottom:20px;left:20px}.container.top-right{top:20px;right:20px}.container.top-left{top:20px;left:20px}@keyframes slideIn{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:translateY(0)}}.header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--bg-header);border-bottom:1px solid var(--border);user-select:none}.logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:400;color:var(--text)}.logo-icon{display:inline-block;width:32px;height:32px;flex-shrink:0;object-fit:contain}.header-right{display:flex;align-items:center}.close-btn{width:22px;height:22px;cursor:pointer;transition:transform 0.2s;position:relative;border:none;background:transparent;padding:0}.close-btn::before,.close-btn::after{content:'';position:absolute;top:50%;left:50%;width:16px;height:2px;background:var(--text-muted);border-radius:1px}.close-btn::before{transform:translate(-50%,-50%) rotate(45deg)}.close-btn::after{transform:translate(-50%,-50%) rotate(-45deg)}.close-btn:hover{transform:scale(1.15)}.close-btn:hover::before,.close-btn:hover::after{background:var(--text)}.body{padding:16px;max-height:540px;opacity:1;visibility:visible;overflow-y:auto;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0s}`;
 
   // src/ui/styles/notification.css
-  var notification_default = `/**
- * Main notification CSS
- * Extends base.css for the main cashback notification
- */
-
-/* Settings button */
-.settings-btn {
-    width: 20px;
-    height: 20px;
-    cursor: pointer;
-    opacity: 0.6;
-    transition: opacity 0.2s, transform 0.2s;
-    margin-right: 12px;
-}
-
-.settings-btn:hover {
-    opacity: 1;
-    transform: rotate(30deg);
-}
-
-:host(.tbvl-dark) .settings-btn {
-    filter: invert(1);
-}
-
-@media (prefers-color-scheme: dark) {
-    :host(.tbvl-system) .settings-btn {
-        filter: invert(1);
-    }
-}
-
-/* Minimize button */
-.minimize-btn {
-    width: 20px;
-    height: 20px;
-    cursor: pointer;
-    opacity: 0.6;
-    transition: opacity 0.2s ease, transform 0.2s ease;
-    margin-right: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.minimize-btn:hover {
-    opacity: 1;
-}
-
-.minimize-btn::before {
-    content: '';
-    width: 12px;
-    height: 2px;
-    background: var(--text-muted);
-    border-radius: 1px;
-}
-
-.minimize-btn:hover::before {
-    background: var(--text);
-}
-
-/* Cashback display */
-.cashback {
-    display: block;
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--accent);
-    margin-bottom: 6px;
-}
-
-.cashback.has-details {
-    cursor: pointer;
-    position: relative;
-}
-
-/* Cashback tooltip */
-.cashback-tooltip {
-    display: none;
-    position: fixed;
-    width: 320px;
-    max-height: 70vh;
-    overflow-y: auto;
-    padding: 12px;
-    background: var(--bg-transparent, rgba(30, 30, 30, 0.97));
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    font-size: 13px;
-    font-weight: 400;
-    color: var(--text);
-    z-index: 10;
-    white-space: normal;
-    line-height: 1.4;
-}
-
-.cashback.has-details:hover .cashback-tooltip,
-.cashback.has-details.tooltip-visible .cashback-tooltip {
-    display: block;
-}
-
-.cashback-tooltip-item {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 8px;
-}
-
-.cashback-tooltip-item:last-child {
-    margin-bottom: 0;
-}
-
-.cashback-tooltip-value {
-    font-weight: 600;
-    color: var(--accent);
-    white-space: nowrap;
-    min-width: 45px;
-}
-
-.cashback-tooltip-desc {
-    flex: 1;
-}
-
-/* Subtitle and reminder */
-.subtitle {
-    display: block;
-    font-size: 16px;
-    font-weight: 600;
-    margin-bottom: 10px;
-    color: var(--text);
-}
-
-.reminder {
-    margin: 0 0 6px;
-    font-weight: 500;
-    color: var(--text);
-}
-
-/* Checklist */
-.checklist {
-    list-style: decimal;
-    margin: 8px 0 0 20px;
-    padding: 0;
-    font-size: 13px;
-    color: var(--text);
-}
-
-.checklist li {
-    display: list-item;
-    margin: 6px 0;
-}
-
-/* Action button */
-.action-btn {
-    display: block;
-    margin: 16px auto 0;
-    padding: 12px 24px;
-    background: var(--accent);
-    color: #fff;
-    text-decoration: none;
-    border-radius: 6px;
-    font-weight: 600;
-    text-align: center;
-    cursor: pointer;
-    transition: background 0.2s;
-}
-
-.action-btn:hover {
-    background: var(--accent-hover);
-}
-
-.action-btn[aria-disabled="true"] {
-    background: var(--text-muted);
-    cursor: not-allowed;
-    opacity: 0.72;
-}
-
-.action-btn[aria-disabled="true"]:hover {
-    background: var(--text-muted);
-}
-
-/* Adblock warning state */
-.action-btn.adblock {
-    background: #c50000;
-    animation: pulse 0.7s infinite alternate ease-in-out;
-    cursor: default;
-    position: relative;
-    padding-right: 36px;
-    border: 2px solid #900;
-}
-
-.action-btn.adblock::before {
-    content: "\u26A0 ";
-}
-
-@keyframes pulse {
-    from { transform: scale(1); }
-    to { transform: scale(1.03); }
-}
-
-@keyframes shake {
-    0%, 100% { transform: translateX(0); }
-    25% { transform: translateX(-5px); }
-    75% { transform: translateX(5px); }
-}
-
-/* Recheck icon */
-.recheck-icon {
-    display: none;
-    position: absolute;
-    right: 8px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 18px;
-    cursor: pointer;
-    pointer-events: auto;
-    opacity: 0.8;
-    transition: opacity 0.2s, transform 0.2s;
-}
-
-.recheck-icon:hover {
-    opacity: 1;
-}
-
-.action-btn.adblock .recheck-icon {
-    display: inline-block;
-}
-
-.recheck-icon.spinning {
-    animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-    from { transform: translateY(-50%) rotate(0deg); }
-    to { transform: translateY(-50%) rotate(360deg); }
-}
-
-/* Code button */
-.action-btn.has-code {
-    position: relative;
-    padding-right: 40px;
-}
-
-.copy-icon {
-    position: absolute;
-    right: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 14px;
-    cursor: pointer;
-    opacity: 0.7;
-    transition: opacity 0.2s;
-}
-
-.copy-icon:hover {
-    opacity: 1;
-}
-
-.copy-icon.copied {
-    opacity: 1;
-}
-
-/* Hide site link */
-.hide-site {
-    display: block;
-    margin-top: 12px;
-    font-size: 11px;
-    color: var(--text-muted);
-    text-align: center;
-    cursor: pointer;
-    text-decoration: none;
-    transition: color 0.2s;
-}
-
-.hide-site:hover {
-    color: var(--text);
-    text-decoration: underline;
-}
-
-/* SpennID field (Spenn click links need the user's SpennID) */
-.spenn-id {
-    margin-top: 14px;
-}
-
-.spenn-id[hidden] {
-    display: none;
-}
-
-.spenn-id .setting-label {
-    margin-bottom: 0;
-}
-
-.spenn-id-input {
-    display: block;
-    width: 100%;
-    margin-top: 6px;
-    padding: 8px 10px;
-    background: var(--btn-bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text);
-    font-size: 14px;
-    letter-spacing: 0.04em;
-}
-
-.spenn-id-input:focus {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-}
-
-.spenn-id-input[aria-invalid="true"] {
-    border-color: #c50000;
-}
-
-.spenn-id-hint {
-    display: block;
-    margin-top: 4px;
-    font-size: 11px;
-    color: var(--text-muted);
-}
-
-/* Text color stays theme-aware for contrast; the red input border marks the error. */
-.spenn-id-hint.invalid {
-    color: var(--text);
-    font-weight: 600;
-}
-
-/* Info link */
-.info-link {
-    position: absolute;
-    bottom: 8px;
-    right: 8px;
-    width: 16px;
-    height: 16px;
-    font-size: 9px;
-    font-weight: bold;
-    color: var(--text);
-    background: var(--info-bg);
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-decoration: none;
-    opacity: 0.2;
-    cursor: pointer;
-    transition: opacity 0.2s ease;
-}
-
-.info-link:hover {
-    opacity: 0.45;
-}
-
-/* Confirmation state */
-.confirmation {
-    text-align: center;
-    padding: 8px 0;
-    color: var(--text);
-}
-
-/* Settings panel */
-.settings {
-    display: none;
-}
-
-.settings.active {
-    display: block;
-}
-
-.content.hidden {
-    display: none;
-}
-
-.settings-title {
-    font-size: 16px;
-    font-weight: 600;
-    margin-bottom: 16px;
-}
-
-:host(.tbvl-dark) .settings-title {
-    color: #fff;
-}
-
-@media (prefers-color-scheme: dark) {
-    :host(.tbvl-system) .settings-title {
-        color: #fff;
-    }
-}
-
-.setting-row {
-    margin-bottom: 16px;
-}
-
-.setting-label {
-    display: block;
-    font-size: 13px;
-    color: var(--text-muted);
-    margin-bottom: 8px;
-}
-
-.settings-grid {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 12px 16px;
-    align-items: start;
-    margin-bottom: 16px;
-}
-
-.settings-grid .setting-row {
-    margin-bottom: 0;
-}
-
-.settings-grid .setting-row:nth-child(2) {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-}
-
-.settings-grid .setting-label {
-    margin-bottom: 6px;
-}
-
-/* Theme buttons */
-.theme-buttons {
-    display: flex;
-    gap: 8px;
-}
-
-.theme-btn {
-    flex: 1;
-    padding: 8px 12px;
-    background: var(--btn-bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text);
-    font-size: 13px;
-    cursor: pointer;
-    transition: all 0.2s;
-    text-align: center;
-}
-
-.theme-btn:hover {
-    border-color: var(--accent);
-}
-
-.theme-btn.active {
-    background: var(--btn-bg-active);
-    color: #fff;
-    border-color: var(--btn-bg-active);
-}
-
-/* Position buttons */
-.position-buttons {
-    flex-wrap: wrap;
-    width: 80px;
-}
-
-.position-buttons .theme-btn {
-    flex: 0 0 calc(50% - 4px);
-    padding: 6px;
-    font-size: 16px;
-}
-
-/* Settings back link */
-.settings-back {
-    display: inline-block;
-    margin-top: 12px;
-    font-size: 13px;
-    color: var(--accent);
-    cursor: pointer;
-    text-decoration: none;
-}
-
-.settings-back:hover {
-    text-decoration: underline;
-}
-
-/* Hidden sites info */
-.hidden-sites-info {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-top: 8px;
-}
-
-.reset-hidden {
-    font-size: 12px;
-    color: var(--accent);
-    cursor: pointer;
-    text-decoration: none;
-}
-
-.reset-hidden:hover {
-    text-decoration: underline;
-}
-
-/* Toggle switch */
-.toggle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-}
-
-.toggle-switch {
-    position: relative;
-    width: 44px;
-    height: 24px;
-    background: var(--btn-bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    cursor: pointer;
-    transition: background 0.2s, border-color 0.2s;
-    flex-shrink: 0;
-}
-
-.toggle-switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 18px;
-    height: 18px;
-    background: var(--text-muted);
-    border-radius: 50%;
-    transition: transform 0.2s, background 0.2s;
-}
-
-.toggle-switch.active {
-    background: var(--btn-bg-active);
-    border-color: var(--btn-bg-active);
-}
-
-.toggle-switch.active::after {
-    transform: translateX(20px);
-    background: #fff;
-}
-
-/* Service toggle rows */
-.service-toggle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 0;
-}
-
-.service-toggle-row:first-child {
-    padding-top: 0;
-}
-
-.service-info {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.service-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    flex-shrink: 0;
-}
-
-.service-name {
-    font-size: 14px;
-    color: var(--text);
-}
-
-.coming-soon {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-left: 4px;
-}
-
-/* Minimized state */
-.container.minimized {
-    width: auto;
-    min-width: 270px;
-    cursor: pointer;
-}
-
-.container.minimized .body {
-    max-height: 0;
-    opacity: 0;
-    padding: 0 16px;
-}
-
-.container.minimized .info-link {
-    opacity: 0;
-    pointer-events: none;
-}
-
-/* Cashback badge for minimized state */
-.cashback-mini {
-    font-weight: 700;
-    font-size: 15px;
-    color: var(--accent);
-    margin-left: auto;
-    padding: 0 16px;
-    opacity: 0;
-    max-width: 0;
-    height: 0;
-    overflow: hidden;
-    text-align: center;
-    transition: opacity 0.2s ease, max-width 0.3s ease, height 0.3s ease;
-}
-
-.container.minimized .cashback-mini {
-    opacity: 1;
-    max-width: 150px;
-    height: auto;
-}
-
-.container.minimized .settings-btn,
-.container.minimized .minimize-btn {
-    opacity: 0;
-    pointer-events: none;
-    width: 0;
-    margin: 0;
-    overflow: hidden;
-}
-
-/* Mobile responsive */
-@media (max-width: 700px) {
-    .checklist { display: none; }
-    .reminder { display: none; }
-}
-`;
+  var notification_default = `.settings-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s,transform 0.2s;margin-right:12px}.settings-btn:hover{opacity:1;transform:rotate(30deg)}:host(.tbvl-dark) .settings-btn{filter:invert(1)}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-btn{filter:invert(1)}}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.cashback{display:block;font-size:20px;font-weight:700;color:var(--accent);margin-bottom:6px}.cashback.has-details{cursor:pointer;position:relative}.cashback-tooltip{display:none;position:fixed;width:320px;max-height:70vh;overflow-y:auto;padding:12px;background:var(--bg-transparent,rgba(30,30,30,0.97));border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.15);font-size:13px;font-weight:400;color:var(--text);z-index:10;white-space:normal;line-height:1.4}.cashback.has-details:hover .cashback-tooltip,.cashback.has-details.tooltip-visible .cashback-tooltip{display:block}.cashback-tooltip-item{display:flex;gap:8px;margin-bottom:8px}.cashback-tooltip-item:last-child{margin-bottom:0}.cashback-tooltip-value{font-weight:600;color:var(--accent);white-space:nowrap;min-width:45px}.cashback-tooltip-desc{flex:1}.subtitle{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--text)}.reminder{margin:0 0 6px;font-weight:500;color:var(--text)}.checklist{list-style:decimal;margin:8px 0 0 20px;padding:0;font-size:13px;color:var(--text)}.checklist li{display:list-item;margin:6px 0}.action-btn{display:block;margin:16px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s}.action-btn:hover{background:var(--accent-hover)}.action-btn[aria-disabled="true"]{background:var(--text-muted);cursor:not-allowed;opacity:0.72}.action-btn[aria-disabled="true"]:hover{background:var(--text-muted)}.action-btn.adblock{background:#c50000;cursor:default;position:relative;padding-right:36px;border:2px solid #900}.container:not(.minimized) .action-btn.adblock{animation:pulse 0.6s ease-in-out 4 alternate}@media (prefers-reduced-motion:reduce){.container:not(.minimized) .action-btn.adblock{animation:none}}.action-btn.adblock::before{content:"\u26A0 ";font-weight:400}@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.03)}}@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.recheck-icon{display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:18px;font-weight:400;cursor:pointer;pointer-events:auto;opacity:0.8;transition:opacity 0.2s,transform 0.2s}.recheck-icon:hover{opacity:1}.action-btn.adblock .recheck-icon{display:inline-block}.recheck-icon.spinning{animation:spin 0.8s linear infinite}@keyframes spin{from{transform:translateY(-50%) rotate(0deg)}to{transform:translateY(-50%) rotate(360deg)}}.action-btn.has-code{position:relative;padding-right:40px}.copy-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;font-weight:400;cursor:pointer;opacity:0.7;transition:opacity 0.2s}.copy-icon:hover{opacity:1}.copy-icon.copied{opacity:1}.hide-site{display:block;margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;cursor:pointer;text-decoration:none;transition:color 0.2s}.hide-site:hover{color:var(--text);text-decoration:underline}.spenn-id{margin-top:14px}.spenn-id[hidden]{display:none}.spenn-id .setting-label{margin-bottom:0}.spenn-id-input{display:block;width:100%;margin-top:6px;padding:8px 10px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;letter-spacing:0.04em}.spenn-id-input:focus{outline:2px solid var(--accent);outline-offset:1px}.spenn-id-input[aria-invalid="true"]{border-color:#c50000}.spenn-id-hint{display:block;margin-top:4px;font-size:11px;color:var(--text-muted)}.spenn-id-hint.invalid{color:var(--text);font-weight:600}.info-link{position:absolute;bottom:8px;right:8px;width:16px;height:16px;font-size:9px;font-weight:bold;color:var(--text);background:var(--info-bg);border-radius:50%;display:flex;align-items:center;justify-content:center;text-decoration:none;opacity:0.2;cursor:pointer;transition:opacity 0.2s ease}.info-link:hover{opacity:0.45}.confirmation{text-align:center;padding:8px 0;color:var(--text)}.settings{display:none}.settings.active{display:block}.content.hidden{display:none}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px}:host(.tbvl-dark) .settings-title{color:#fff}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-title{color:#fff}}.setting-row{margin-bottom:16px}.setting-label{display:block;font-size:13px;color:var(--text-muted);margin-bottom:8px}.settings-grid{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:start;margin-bottom:16px}.settings-grid .setting-row{margin-bottom:0}.settings-grid .setting-row:nth-child(2){display:flex;flex-direction:column;align-items:flex-end}.settings-grid .setting-label{margin-bottom:6px}.theme-buttons{display:flex;gap:8px}.theme-btn{flex:1;padding:8px 12px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;cursor:pointer;transition:border-color 0.2s,background-color 0.2s,color 0.2s;text-align:center}.theme-btn:hover{border-color:var(--accent)}.theme-btn.active{background:var(--btn-bg-active);color:#fff;border-color:var(--btn-bg-active)}.position-buttons{flex-wrap:wrap;width:80px}.position-buttons .theme-btn{flex:0 0 calc(50% - 4px);padding:6px;font-size:16px}.settings-back{display:inline-block;margin-top:12px;font-size:13px;color:var(--accent);cursor:pointer;text-decoration:none}.settings-back:hover{text-decoration:underline}.hidden-sites-info{font-size:12px;color:var(--text-muted);margin-top:8px}.reset-hidden{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:none}.reset-hidden:hover{text-decoration:underline}.toggle-row{display:flex;align-items:center;justify-content:space-between}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:#fff}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.container.minimized .info-link{opacity:0;pointer-events:none}.cashback-mini{font-weight:700;font-size:15px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;height:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease,height 0.3s ease}.container.minimized .cashback-mini{opacity:1;max-width:150px;height:auto}.container.minimized .settings-btn,.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}@media (max-width:700px){.checklist{display:none}.reminder{display:none}}`;
 
   // src/ui/styles/reminder.css
-  var reminder_default = "/**\n * Reminder notification CSS\n * Extends base.css for the reminder notification on cashback portal pages\n */\n\n/* Title */\n.title {\n    display: block;\n    font-size: 16px;\n    font-weight: 600;\n    margin-bottom: 10px;\n    color: var(--accent);\n}\n\n/* Message */\n.message {\n    margin: 0 0 12px;\n    color: var(--text);\n}\n\n/* Tip */\n.tip {\n    font-size: 13px;\n    color: var(--text-muted);\n    margin: 0;\n}\n\n/* Minimize button */\n.minimize-btn {\n    width: 20px;\n    height: 20px;\n    cursor: pointer;\n    opacity: 0.6;\n    transition: opacity 0.2s ease, transform 0.2s ease;\n    margin-right: 12px;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.minimize-btn:hover {\n    opacity: 1;\n}\n\n.minimize-btn::before {\n    content: '';\n    width: 12px;\n    height: 2px;\n    background: var(--text-muted);\n    border-radius: 1px;\n}\n\n.minimize-btn:hover::before {\n    background: var(--text);\n}\n\n/* Minimized state */\n.container {\n    transition: width 0.3s ease, min-width 0.3s ease;\n}\n\n.container.minimized {\n    width: auto;\n    min-width: 270px;\n    cursor: pointer;\n}\n\n.container.minimized .body {\n    max-height: 0;\n    opacity: 0;\n    padding: 0 16px;\n}\n\n/* Reminder badge for minimized state */\n.reminder-mini {\n    font-weight: 700;\n    font-size: 16px;\n    color: var(--accent);\n    margin-left: auto;\n    padding: 0 16px;\n    opacity: 0;\n    max-width: 0;\n    overflow: hidden;\n    text-align: center;\n    transition: opacity 0.2s ease, max-width 0.3s ease;\n}\n\n.container.minimized .reminder-mini {\n    opacity: 1;\n    max-width: 50px;\n}\n\n.container.minimized .minimize-btn {\n    opacity: 0;\n    pointer-events: none;\n    width: 0;\n    margin: 0;\n    overflow: hidden;\n}\n";
+  var reminder_default = ".title{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--accent)}.message{margin:0 0 12px;color:var(--text)}.tip{font-size:13px;color:var(--text-muted);margin:0}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.container{transition:width 0.3s ease,min-width 0.3s ease}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.reminder-mini{font-weight:700;font-size:16px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease}.container.minimized .reminder-mini{opacity:1;max-width:50px}.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}";
 
   // src/ui/styles/service-selector.css
-  var service_selector_default = "/**\n * Service selector CSS\n * Extends base.css for the first-run service selector\n */\n\n.header {\n    cursor: default;\n}\n\n.settings-title {\n    font-size: 16px;\n    font-weight: 600;\n    margin-bottom: 16px;\n    color: var(--text);\n}\n\n.service-toggle-row {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    padding: 8px 0;\n}\n\n.service-toggle-row:first-child {\n    padding-top: 0;\n}\n\n.service-info {\n    display: flex;\n    align-items: center;\n    gap: 8px;\n}\n\n.service-dot {\n    width: 10px;\n    height: 10px;\n    border-radius: 50%;\n    flex-shrink: 0;\n}\n\n.service-name {\n    font-size: 14px;\n    color: var(--text);\n}\n\n.coming-soon {\n    font-size: 12px;\n    color: var(--text-muted);\n    margin-left: 4px;\n}\n\n.toggle-switch {\n    position: relative;\n    width: 44px;\n    height: 24px;\n    background: var(--btn-bg);\n    border: 1px solid var(--border);\n    border-radius: 12px;\n    cursor: pointer;\n    transition: background 0.2s, border-color 0.2s;\n    flex-shrink: 0;\n}\n\n.toggle-switch::after {\n    content: '';\n    position: absolute;\n    top: 2px;\n    left: 2px;\n    width: 18px;\n    height: 18px;\n    background: var(--text-muted);\n    border-radius: 50%;\n    transition: transform 0.2s, background 0.2s;\n}\n\n.toggle-switch.active {\n    background: var(--btn-bg-active);\n    border-color: var(--btn-bg-active);\n}\n\n.toggle-switch.active::after {\n    transform: translateX(20px);\n    background: var(--accent-contrast, #fff);\n}\n\n@keyframes shake {\n    0%, 100% { transform: translateX(0); }\n    20% { transform: translateX(-3px); }\n    40% { transform: translateX(3px); }\n    60% { transform: translateX(-3px); }\n    80% { transform: translateX(3px); }\n}\n\n.toggle-switch.shake {\n    animation: shake 0.3s ease-in-out;\n}\n\n.action-btn {\n    display: block;\n    margin: 20px auto 0;\n    padding: 12px 24px;\n    background: var(--accent);\n    color: #fff;\n    text-decoration: none;\n    border-radius: 6px;\n    font-weight: 600;\n    text-align: center;\n    cursor: pointer;\n    transition: background 0.2s;\n    max-width: 200px;\n    border: none;\n}\n\n.action-btn:hover {\n    background: var(--accent-hover);\n}\n";
+  var service_selector_default = ".header{cursor:default}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px;color:var(--text)}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:var(--accent-contrast,#fff)}@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}.toggle-switch.shake{animation:shake 0.3s ease-in-out}.action-btn{display:block;margin:20px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s;max-width:200px;border:none}.action-btn:hover{background:var(--accent-hover)}";
 
   // src/ui/styles/index.ts
   function getNotificationStyles() {
@@ -1972,45 +2184,54 @@
   function appendToBody(element) {
     if (document.body) {
       document.body.appendChild(element);
-    } else {
-      document.addEventListener("DOMContentLoaded", () => {
-        document.body.appendChild(element);
-      }, { once: true });
+      return () => {
+      };
     }
+    let cancelled = false;
+    const onReady = () => {
+      if (!cancelled && document.body) {
+        document.body.appendChild(element);
+      }
+    };
+    document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    return () => {
+      cancelled = true;
+      document.removeEventListener("DOMContentLoaded", onReady);
+    };
   }
 
   // icons/icon-64.png
-  var icon_64_default = "data:image/png;base64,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";
+  var icon_64_default = "data:image/png;base64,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";
 
   // icons/icon-64-remember.png
-  var icon_64_remember_default = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAAAAJcEhZcwAACxMAAAsTAQCanBgAAAAHdElNRQfqARkVJDiofZtCAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTAxLTI1VDE1OjU4OjQ4KzAwOjAwUu8PtQAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0wMS0yNVQwMjoyMzoxOSswMDowMPyCu4MAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMDEtMjVUMjE6MzY6NTYrMDA6MDCillioAAARr0lEQVR42t2beYxdV3nAf+ece+/bZsazeUtsJ06CSeIACUnjUKhatUkoQlABYalKq6aIQokAUaoWlZYmCkuoaCRApRQhlUJbtWxCqqqGFtQKWpYAwQSyO7Ed24m3mXnz1rue0z++c997nhnbM2OHUD7paubdd+8559vXp9wHdvMsQw1T2wPmWpS+BKW3oHQFh0Uxh7MHKOIfU2TfAw6d782DZwVlVbkRE96GiV6JMhqloKthogZKgTagDOgAnIN2DxoObA55ej/J/N8Ttz4G5Od8FHfXC3+aqH8IHb0HHUKsYbwKnRhqFmwBygnCAFoDRoiRRDA5DUHdf+5B1oTu3DdJmrcBP14/AT74/J8G4ncTVN4FAWjAZkAhHHU5OCtPlcgrByhwQJ6AQqShMgnhGDS2QnUjFDn0jkHn5I/oH30VsH/tBHhmbcDN6OirBF7TXA5FLNx2DpRHXPmn3eBUIzdL0PInj4EAxjZDNA1Tz5HvFp+E1pFPAW9ZGwE++IwR4HOYyhtRyiOeCsexgqkukXaQBRD2hTCUxFH+MpDWvATk4DRYJfQp+hBOwvgOmLoC0j60Dvdp7rsSOLCaQz5TRvAJgmgnrhDEXe6Rw3MXIAcbQxYLIkkuRIkZSkJN6IEGTAVUXexAPgaRhaAKyQKkTUiaMH0VbL6yRqW2n+b+1wBfPttBlfvQpvOJeB1m2qhQgwPrkXclxx24DPI+ZIvyXQcRiqUSX2pBUZ7Us6sKRHUIN0A+DlUnz2Z9MDWYeS5MPR/68zD34B8Bf3WmAwd04/OFfEB1cxdjvI57Q+ccaAdpALoJ6QL0csg8knWOofgcinuw/ABoLll3G4o9wGuAN9BF0e7BVA/MIhRToKsQ1oQIx/dClsDWPcBVH+H4Dwzwl6eXgDsvPl8EaGMqYwO2OTsi7hmki9BvQc/fqvJpFO8B5ta0i+Z64ON0uR6ABlCbgXxaVAZEwiYvh803QH8Oju29BfjSysudDyiy76DNmP9wKvI2gfgktAbIfx6h0pvXjLzAvcAexriCOk/SARbnQD0FifcqQR0WHoZj34PaJpi85IvEczueGQJk3T/D6D0e21ORdykk89DuS8wmovz680J0eBi4iAa3kwELXSgOi2FVDkJPhIW9ML0TNj7vwfNPgP6TWzD6TpTxCNsRH55BvACdPlie9DfvXfXaWxljclXnu4MaN6CAlpc2m8o5ahbmfgK9o7Dh4gaEn1j6snK3T54LCX6CbuxGV8Rnj1r7ZB7ai2B5HLhsdUjX344J34vSm8ETlQJc8XnC1m3AydO++xjbUBxCAxsmoDoDaDGMYxfBBS+GxSNwYu824MiQAHeuG/lfoZj9L4IGqGDE4AFFB7Lj0CZmaJpOD9u5ADvxKIQNCX7gFL+oEOLa9L3AB0+7zsHW5cBDTALhLAQT8nLWh9kXwOSVMP/w94FfKF9Zvwqkjc/I60uWsBmkbfHvjp1nXWer2Q4TR9C6IaFxAdYhwYEVxJ0/qq5+AKU+cYbVHqbOm2kC8bwYYOWgpqC9H/IehI3rOPnornMjQJfdKH0ROhAKl9xXgO1Drw857waOnnUtHe2XxMcjnbeAFGoVqAXgev6eLZ//A1zx6jOs+GngW3SsRIfOQlaFtAXtJ6C2Eca3frx8eH2hcJU7sGXO7s+mzTDKs8wDd5+d+/p9aG2ExQ6KHky8ABq7QVXkmbE+tH4EnUck7ncKdPQlXKFOu26dm+jTxXUhnwBTh6qCeA4aO6E6dTMuPwcJyKqvQQei++UqWkmyk3TB8lurWkebOwT5AvI2jF8H49dIjaBYgGIRbAAbXgzjV0DREkKpAIr8d8+wco8af0cbyDugCkgrkjrHx6E2Dc1Dt66PAAVXocuqjee+U4CSENgSA/ecdZ0Gm8gz4Xreldi+sQvyOahnfuECXAdaTSGMqTHIlEx425mJyzuEWV1hjAZcAf1jYCJozLwNIFhHUekW0MIF5/VfG3GDQoCPrGqVjRe+lWgaihmI+kAVuh2oOCGsYpgQ1TNgHKILwR6AvA5KX3eWHTrkPEBid1NLQEdgqkJwm4IOrhMCrB1ejtKCcAnKAEaIkfPJM759xY03o6MvEkfj1Gti/LoJ1DIwqWDsFKA9AZz/bIXQfTsMEc4Gmo9S8CnyGMyYrB0viFpoDcfuv2jtKpDpq+VAZfTnixZKQZbCSJCxDK686Q5M7atoM041F522baglIp7KG0PcMKosvYNy4taqPk7Qbvm1HD4vmhQPg7RqAfMnIWxAtb5nPRIQDIIVhzeAkad4cP8ZOP/HmOh9gpxHsh/CWCTIthIYy6Tio7Rf37u+XghjHUieAl0TYqgMqt2MeS4DDp5m10VhUo7YEwNZBPXUS7C+Zm0EWMDQYMh5ALxBdAqcXrk6u+PyTWjzYSmSOI9ABfR+6D8N/RSijZDPQjwDY3ZkfWDMQOcH4GIg8iWzGBQBDQ6QMEW+rI5Qwn6M2wnFSIaa+gJL9bKAE2siwbRszoj/MGIQtQYdPbniW41NnxERLstiBrL/ho4/cw3oNYHHYOwFoHeJsVJAL4DwXugehHBKpEJbEeVSAgPuBXaxYcm+FjAcwLFTIkpvtPMyZVeb12YDLEZU1C824JIGF4ALTlNeMi8bhLa6Br0HxLUFVQhqkNXkbw3o/Ai685CGiLoU0D7qUwMnxVMTQYqvKinQ5jk4riPz98orBhRd8Spq6LbJxTUqN7Y2Ahjs0EiVOb//LjEQRuGyd3Zcuv0UY9ZrQv+gFDltuYC/Up83uUMSCuPEHtR3ybNZE9QWaLwUgosgRAIlFUCg333aU2sYJFeloXUF2LxYmw0IaOEYdnHKBRWwYQwWzNblL+kZedZCWgVz+NT6/2gLYOD/k+HNeiYqEYyL2Fa2yzuVq2HxIBhdttNuWhbTJBbGmSULoDLCa4fYAZs01+oF4oF1doU3fr4KZCKoTF217I08TgdNkKgnoglDCz8qg05DBXm2rC8oJQlWMCXP2C4kPllSZkSA9MywhDwCioswIYM4pSS+TSFpHl17HODwdf6RdpbNQYdgohWis/wJsRleCooZYW6YDf28Nw9CTEDPeymzQ5e5VPWsjx3KQ7mit+J5NZvQkahSKW0KSBahyB5ZOwEMD4k19/KmfP1fKwgqhonN9WVS47J0UCytV6B+sRioMsAZvfIAel3Ij4PaMCSKG0G+Wof08SE3AVxx37KzzrJDmirRqW5bKQmO8s7etRMg5atYB0UiCDhAtSQNrk5DNHvrci7M3yni7CTyq1wKtW0iRXkhEhX4Bopy0vzIvgdkEEwO1cxZMBvALUL/QTABw6TJ/cuyfQNupVIZBmrOi0CspDiSZt9S7m1rQD4E6ryIgm8RVqW4gJH21+SlMLkLmgcO88TXtw989IVbYXIc3IRDhUOxT6uiz2ZOCJBOAPsQ/6ahKKBRheB6MJt9u9xC+7DEBbaAJBhmeblTPL2En8bOUZ+cJpqUNZ1D7IGSCvJcVwWrqNgtlYBvC1dj0cOgDkTS+MBCWN/GxPbdwAMAtIBWH7Z0X0i45T4IhJNhF3CQe8cxYaC/AfrHIbCCcBFD5xvQMJBNQNSCrBAdzs3QpRXuPSjgAjs851NcR4NpVJ2BpVXeAOQ9WOz+L2b9NcF/wyJ5fKmX/ZPCnfpmGL/gsyu880PSoy/Bpgw6xMoJIaIO2AWoXghRw4fLFjIFgYK4kAJJbMXWZGqoLrn9H+DDy3YzfBY3MxT/0gI6K8WXnL8GMJsUbAImYWghT19sEgh4mIK3QA5BRcQqzCUoGd8Oiq3Eze96mWbEWh0C7kDlF6O5+tTsLxe7otxD6O5PyNl55nM4KNy/Azcu++o4r6C24R2YhrcTfhttJMTunAC4RXjwbtYLJ9DMUmvIoAIaigxmdsOGy2B+X0nS04P+4Qtp8IuookLBUxTp18BnJ/3ur1HwSeCyZUyxHMPyZuBfV1w3Dh1uo4TaA1DSoLVPQ7v1ZaTZinJ/uG4C/AbwFUKgsUnKVQ4JUKZfLEZq7rH7gGvXvQNA/m3FONdSMIOmRZf7ge5pny8q38HO7MFUGBg+7cSmZD1oPQ0xg+aIcu86p+MdImIbYRWqs4CRJsTkZTB7LXQOQ+vQF4DXndMuqwX7wKfJZ9+ECYeZ3wAy6B2HVvJ1RtTm3HqD1mdgaQxZG/ECNVg8AM0HxR40tr4Wt3Jr+rxC99FP4ra+SQqnZgnyvkfQS8CLfgnnOiJzDMsJMjaiF8UYmgYEISw8IrH91OUAr6Z3/Me44nnPCPJ28ZvUt79ErHzmQ3WEvUkA6jh02pBxB8pXiTyYzcBmx7CWUMbLbhUbGx4nZFsZjKH6EFYkL9BaGhFYCZJiNhGq28l7D1HGCOcKZuHlEDyKqUnv33rkyyAsDsAsgJ2HhEOI3ToFR+OQ+CAAJoBoqStciRA1NUNAD5jCAhGSGlhAJVCd8vGBlkaES2HqYgjHQfFadHArRfd+HPvP6nJXgqx7PVH1P9AT70QZcZ82Gc4jKScFlWBB4pMe4NgK5KeU2wHl3je51u2vBfd98hRcXzhv/KI+iqUayuhabn3UlkB9ixjHcFoysXgObJrTb99N2vkM8NAZd9VcTnXqd9DmncSmznjVN0D7fhjLDpFPNJimjMcI8i8CvrPSssq9/+K1IP96yP+ZPJVNi9hnVTgiwKJIPEEqBsw2qI6EobaA2gViHM04kEHHDzTYHJydwxX70fppLArUFrS6BNS0iGnd5w1NCWdtwiArtQjyMZJOx4vQBxynnQ8CCMR9rQpuJ4//QpoKbqQxkoEtFCmiRxUvCXEB0UEwM1CblSBJGSiehGNPy71oDKIp0ONe1dwMRTFz6rY+3c4WITnmm6/pqVUppyBREla7ppTYpcbwSk4XLA0IsBoIJr9AVLuF9gFhr/ZDe8oToOg6qdmh0EDIfaQ06PBc8jnpz1U3SKeWyBck5iUqSwKwY7Ke9tXlkqPlPHGRCaddMTJP7M+WBjIKk56AXku4Lu9fg2LvWVE7K/K1LT+kMnU1i/sk7VUMm6E69MlGV45TlKLooz/NPxHzm8SxzPhW2g47psjGoVJA5lPTwezcChbRjVjh0YZMrKFhQR2DZqvUdaiyl4JrVhvhmClgysH00u1tXiXYscDE7A4WHxOOuSVVxyQA1ZPBxPKrguuBpzw+X6LC1wl4HX0i0kyRd6WAQiEnDureaNmVT1h6pKgKxvgssQnFPPROQicRvZew/y3A76/ajQPK3XXDSvd3MbPzEXQAC49B97CUsUdXVU5UoX1Q9D0HHH8OvH/FnUJ+D/gbcqKB56ggRRbjqzblDyVU2XMomyleFWwKeS4E8eUEZI7ib4G3rg7lpQT42LJs8qXUttwDDlr7oH1EampLpTNGxK/X9TrNN4BfPuuOAb8K3I7jl8gYmTDxV51h5RiGI7WjAlIFUppU+DBw13oQHxLg4zePfn4HjS0fJU9gcZ9MVJgKg3YYbjixlS9Cb0GGoTQZEg6tDQw3Am8Abga240eOBpFcibQQJAe+C3yFgM8Cx88F8SE/hqT9GPWtbydtw+ITwNwQ+aVg+zKm3kdE2XLJuna3fA3F1wafEzQRm8hpoDAUJCia5D5+H+nEnS8IyLoAf8L4jreTNKF1EJiHfAWdd0DsxNcWiP6mvBHF4XXt7lhqrCzpkskyx/KBiHP+qdQoAToHNBO77qLIBfm8j1iW0d/vlJCBm4d+Im5H8w/AP56/4/z0IUCbPyWMxNIX3rSWoylleKmAvgbTll9siegfAX57te7mZxUC1ImbaJeh6JIfMY12dYM29H0qLT351c3//oyDppUYsjlOUayyDaV8ebroSWZVUP6m52b/3/970MTcR/+kIBqMtPVkhEQGn+M5SJDLchfwn8/2wc8XKPdOLkWzjxowdqGUtJwGMugehbgr2Z30MvbiuAYQD/BzAAEVHgfuoc2vY48Mo7JCaDDSck9RXDOwD8Wa9/qZBO1F+2VovksfsfBdRMOH7feHcFRG2/Q/L5ce+XADjlfh2IvUeFIU9+J4BXDls82pZwr+D6tn67oMj5E+AAAAAElFTkSuQmCC";
+  var icon_64_remember_default = "data:image/png;base64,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";
 
   // icons/icon-64-sas.png
-  var icon_64_sas_default = "data:image/png;base64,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";
+  var icon_64_sas_default = "data:image/png;base64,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";
 
   // icons/icon-64-dnb.png
-  var icon_64_dnb_default = "data:image/png;base64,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";
+  var icon_64_dnb_default = "data:image/png;base64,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";
 
   // icons/icon-64-obos.png
-  var icon_64_obos_default = "data:image/png;base64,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";
+  var icon_64_obos_default = "data:image/png;base64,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";
 
   // icons/icon-64-naf.png
-  var icon_64_naf_default = "data:image/png;base64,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";
+  var icon_64_naf_default = "data:image/png;base64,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";
 
   // icons/icon-64-lofavor.png
-  var icon_64_lofavor_default = "data:image/png;base64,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";
+  var icon_64_lofavor_default = "data:image/png;base64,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";
 
   // icons/icon-64-logbuy.png
-  var icon_64_logbuy_default = "data:image/png;base64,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";
+  var icon_64_logbuy_default = "data:image/png;base64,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";
 
   // icons/icon-64-spareborsen.png
-  var icon_64_spareborsen_default = "data:image/png;base64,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";
+  var icon_64_spareborsen_default = "data:image/png;base64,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";
 
   // icons/icon-64-opra.png
-  var icon_64_opra_default = "data:image/png;base64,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";
+  var icon_64_opra_default = "data:image/png;base64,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";
 
   // icons/icon-64-spenn.png
-  var icon_64_spenn_default = "data:image/png;base64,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";
+  var icon_64_spenn_default = "data:image/png;base64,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";
 
   // src/ui/components/icons.ts
   var SERVICE_LOGO_ICONS = {
@@ -2026,9 +2247,7 @@
     opra: icon_64_opra_default,
     spenn: icon_64_spenn_default
   };
-  var SETTINGS_ICON_URI = "data:image/svg+xml," + encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
-  );
+  var SETTINGS_ICON_URI = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M19.4%2015a1.65%201.65%200%200%200%20.33%201.82l.06.06a2%202%200%200%201%200%202.83%202%202%200%200%201-2.83%200l-.06-.06a1.65%201.65%200%200%200-1.82-.33%201.65%201.65%200%200%200-1%201.51V21a2%202%200%200%201-2%202%202%202%200%200%201-2-2v-.09A1.65%201.65%200%200%200%209%2019.4a1.65%201.65%200%200%200-1.82.33l-.06.06a2%202%200%200%201-2.83%200%202%202%200%200%201%200-2.83l.06-.06a1.65%201.65%200%200%200%20.33-1.82%201.65%201.65%200%200%200-1.51-1H3a2%202%200%200%201-2-2%202%202%200%200%201%202-2h.09A1.65%201.65%200%200%200%204.6%209a1.65%201.65%200%200%200-.33-1.82l-.06-.06a2%202%200%200%201%200-2.83%202%202%200%200%201%202.83%200l.06.06a1.65%201.65%200%200%200%201.82.33H9a1.65%201.65%200%200%200%201-1.51V3a2%202%200%200%201%202-2%202%202%200%200%201%202%202v.09a1.65%201.65%200%200%200%201%201.51%201.65%201.65%200%200%200%201.82-.33l.06-.06a2%202%200%200%201%202.83%200%202%202%200%200%201%200%202.83l-.06.06a1.65%201.65%200%200%200-.33%201.82V9a1.65%201.65%200%200%200%201.51%201H21a2%202%200%200%201%202%202%202%202%200%200%201-2%202h-.09a1.65%201.65%200%200%200-1.51%201z%22%2F%3E%3C%2Fsvg%3E";
   function getLogoIconForService(service) {
     return SERVICE_LOGO_ICONS[service] ?? icon_64_default;
   }
@@ -2039,14 +2258,57 @@
   function makeCornerDraggable(container, onPositionChange) {
     let isDragging = false;
     let hasMoved = false;
-    let startX;
-    let startY;
-    let startLeft;
-    let startTop;
+    let wasMidSnap = false;
+    let pendingSnapPosition = null;
+    let docListenersAttached = false;
+    let snapTimer = null;
+    let startX = 0;
+    let startY = 0;
+    let startLeft = 0;
+    let startTop = 0;
+    let touchId = null;
+    let activeIsTouch = false;
     function getContainerRect() {
       return container.getBoundingClientRect();
     }
+    function clearSnapTimer() {
+      if (snapTimer !== null) {
+        clearTimeout(snapTimer);
+        snapTimer = null;
+      }
+    }
+    function attachDocumentListeners(isTouch) {
+      if (docListenersAttached) return;
+      docListenersAttached = true;
+      if (isTouch) {
+        document.addEventListener("touchmove", onDragMove, { passive: false });
+        document.addEventListener("touchend", onDragEnd, true);
+        document.addEventListener("touchcancel", onDragEnd, true);
+      } else {
+        document.addEventListener("mousemove", onDragMove);
+        document.addEventListener("mouseup", onDragEnd, true);
+      }
+    }
+    function detachDocumentListeners() {
+      if (!docListenersAttached) return;
+      docListenersAttached = false;
+      document.removeEventListener("mousemove", onDragMove);
+      document.removeEventListener("mouseup", onDragEnd, true);
+      document.removeEventListener("touchmove", onDragMove);
+      document.removeEventListener("touchend", onDragEnd, true);
+      document.removeEventListener("touchcancel", onDragEnd, true);
+    }
     function onDragStart(e) {
+      const isTouch = e.type === "touchstart";
+      if (isDragging) {
+        const releaseWasMissed = isTouch ? activeIsTouch && e.touches.length === 1 : !activeIsTouch && e.button === 0;
+        if (!releaseWasMissed) return;
+        finishDrag();
+      }
+      hasMoved = false;
+      if (!isTouch && e.button !== 0) {
+        return;
+      }
       const target = e.target;
       if (target.closest("button, a, .settings-btn, .minimize-btn, .close-btn")) {
         return;
@@ -2055,28 +2317,48 @@
       if (!isMinimized && !target.closest(".header")) {
         return;
       }
-      isDragging = true;
-      hasMoved = false;
-      const rect = getContainerRect();
-      startLeft = rect.left;
-      startTop = rect.top;
-      if (e.type === "touchstart") {
-        const touch = e.touches[0];
-        if (touch) {
-          startX = touch.clientX;
-          startY = touch.clientY;
+      if (isTouch) {
+        const touch = e.changedTouches[0];
+        if (!touch) {
+          return;
         }
+        touchId = touch.identifier;
+        startX = touch.clientX;
+        startY = touch.clientY;
       } else {
         startX = e.clientX;
         startY = e.clientY;
       }
+      container.classList.remove("animate-in");
+      const rect = getContainerRect();
+      startLeft = rect.left;
+      startTop = rect.top;
+      if (snapTimer !== null) {
+        clearSnapTimer();
+        wasMidSnap = true;
+        container.classList.remove("snapping");
+        container.style.left = startLeft + "px";
+        container.style.top = startTop + "px";
+        container.style.right = "auto";
+        container.style.bottom = "auto";
+        container.style.transform = "";
+      } else {
+        wasMidSnap = false;
+      }
+      isDragging = true;
+      activeIsTouch = isTouch;
+      attachDocumentListeners(isTouch);
     }
     function onDragMove(e) {
       if (!isDragging) return;
+      if (e.type === "mousemove" && (e.buttons & 1) === 0) {
+        finishDrag();
+        return;
+      }
       let clientX;
       let clientY;
       if (e.type === "touchmove") {
-        const touch = e.touches[0];
+        const touch = Array.from(e.touches).find((t) => t.identifier === touchId);
         if (touch) {
           clientX = touch.clientX;
           clientY = touch.clientY;
@@ -2102,13 +2384,27 @@
         container.style.bottom = "auto";
       }
       e.preventDefault();
-      container.style.left = startLeft + deltaX + "px";
-      container.style.top = startTop + deltaY + "px";
+      container.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
     }
-    function onDragEnd() {
+    function onDragEnd(e) {
       if (!isDragging) return;
+      if (e.type === "mouseup") {
+        if (e.button !== 0) return;
+      } else if (touchId !== null && !Array.from(e.changedTouches).some((t) => t.identifier === touchId)) {
+        return;
+      }
+      finishDrag();
+    }
+    function finishDrag() {
       isDragging = false;
-      if (!hasMoved) {
+      touchId = null;
+      detachDocumentListeners();
+      const shouldSnap = hasMoved || wasMidSnap;
+      const didMove = hasMoved;
+      const wasInterruptedSnap = wasMidSnap;
+      const previousSnapPosition = pendingSnapPosition;
+      wasMidSnap = false;
+      if (!shouldSnap) {
         return;
       }
       container.classList.remove("dragging");
@@ -2127,18 +2423,26 @@
       const margin = 20;
       const targetLeft = isRight ? viewportWidth - rect.width - margin : margin;
       const targetTop = isBottom ? viewportHeight - rect.height - margin : margin;
+      const snapDeltaX = targetLeft - startLeft;
+      const snapDeltaY = targetTop - startTop;
       container.classList.add("snapping");
-      container.style.left = targetLeft + "px";
-      container.style.top = targetTop + "px";
-      setTimeout(() => {
+      container.style.transform = `translate3d(${snapDeltaX}px, ${snapDeltaY}px, 0)`;
+      clearSnapTimer();
+      pendingSnapPosition = position;
+      snapTimer = setTimeout(() => {
+        snapTimer = null;
+        pendingSnapPosition = null;
         container.classList.remove("snapping");
         container.style.left = "";
         container.style.top = "";
         container.style.right = "";
         container.style.bottom = "";
+        container.style.transform = "";
         container.classList.add(position);
       }, SNAPPING_DURATION_MS);
-      onPositionChange(position);
+      if (didMove || wasInterruptedSnap && position !== previousSnapPosition) {
+        void onPositionChange(position);
+      }
     }
     function onClickCapture(e) {
       if (hasMoved) {
@@ -2147,30 +2451,28 @@
       }
     }
     container.addEventListener("mousedown", onDragStart);
-    document.addEventListener("mousemove", onDragMove);
-    document.addEventListener("mouseup", onDragEnd);
     container.addEventListener("click", onClickCapture, true);
     container.addEventListener("touchstart", onDragStart, { passive: true });
-    document.addEventListener("touchmove", onDragMove, { passive: false });
-    document.addEventListener("touchend", onDragEnd);
     return function cleanup() {
+      isDragging = false;
+      touchId = null;
+      wasMidSnap = false;
+      pendingSnapPosition = null;
+      clearSnapTimer();
+      detachDocumentListeners();
       container.removeEventListener("mousedown", onDragStart);
-      document.removeEventListener("mousemove", onDragMove);
-      document.removeEventListener("mouseup", onDragEnd);
       container.removeEventListener("click", onClickCapture, true);
       container.removeEventListener("touchstart", onDragStart);
-      document.removeEventListener("touchmove", onDragMove);
-      document.removeEventListener("touchend", onDragEnd);
     };
   }
 
   // src/core/adblock-detection.ts
   var CSP_VIOLATION_GRACE_MS = 50;
-  function settled(probe, timeoutMs) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(false), timeoutMs);
-      probe.then(resolve, () => resolve(false)).finally(() => clearTimeout(timer));
-    });
+  var BANNER_CHECK_TIMEOUT_MS = 100;
+  var BANNER_INITIAL_FALLBACK_MS = 16;
+  var BANNER_RAF_CAP_MS = 25;
+  function nowMs() {
+    return typeof performance !== "undefined" ? performance.now() : Date.now();
   }
   function originOf(url) {
     try {
@@ -2179,7 +2481,125 @@
       return null;
     }
   }
-  async function checkAdUrlsBlocked(fetcher, violationTarget = document, timeoutMs = CONFIG.adblockTimeout) {
+  function safeProbe(fn) {
+    try {
+      return fn();
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+  function waitMs(ms, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve(false);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(true);
+      }, ms);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  function waitAnimationFrame(signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    if (typeof requestAnimationFrame !== "function") {
+      return waitMs(BANNER_INITIAL_FALLBACK_MS, signal);
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      let rafId = 0;
+      const finish = (completed) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(rafId);
+        }
+        signal?.removeEventListener("abort", onAbort);
+        resolve(completed);
+      };
+      const onAbort = () => finish(false);
+      const timer = setTimeout(() => finish(true), BANNER_RAF_CAP_MS);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      rafId = requestAnimationFrame(() => finish(true));
+    });
+  }
+  function settled(probe, timeoutMs, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(value);
+      };
+      const onAbort = () => finish(false);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      probe.then(
+        (blocked) => finish(signal?.aborted ? false : blocked),
+        () => finish(false)
+      );
+    });
+  }
+  function raceAnyTrue(tasks, parentSignal) {
+    if (tasks.length === 0 || parentSignal?.aborted) {
+      return Promise.resolve(false);
+    }
+    const controller = new AbortController();
+    return new Promise((resolve) => {
+      let remaining = tasks.length;
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        parentSignal?.removeEventListener("abort", onParentAbort);
+        controller.abort();
+        resolve(value);
+      };
+      const onParentAbort = () => finish(false);
+      parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+      for (const task of tasks) {
+        if (done) break;
+        let promise;
+        try {
+          promise = task(controller.signal);
+        } catch {
+          remaining -= 1;
+          if (remaining === 0) {
+            finish(false);
+          }
+          continue;
+        }
+        promise.then(
+          (result) => {
+            if (done) return;
+            if (result && !parentSignal?.aborted) {
+              finish(true);
+              return;
+            }
+            remaining -= 1;
+            if (remaining === 0) {
+              finish(false);
+            }
+          },
+          () => {
+            if (done) return;
+            remaining -= 1;
+            if (remaining === 0) {
+              finish(false);
+            }
+          }
+        );
+      }
+    });
+  }
+  async function checkAdUrlsBlocked(fetcher, violationTarget = document, timeoutMs = CONFIG.adblockTimeout, signal) {
+    if (signal?.aborted) return false;
     const cspBlockedOrigins = /* @__PURE__ */ new Set();
     const onViolation = (event) => {
       const violation = event;
@@ -2187,29 +2607,60 @@
       if (violation.disposition === "enforce" && origin) cspBlockedOrigins.add(origin);
     };
     violationTarget.addEventListener("securitypolicyviolation", onViolation);
-    let failed;
+    const probeOutside = fetcher.checkUrlBlockedOutsidePage?.bind(fetcher);
     try {
-      const results = await Promise.all(
-        AD_TEST_URLS.map(async (url) => ({
-          url,
-          blocked: await settled(fetcher.checkUrlBlocked(url), timeoutMs)
-        }))
+      return await raceAnyTrue(
+        AD_TEST_URLS.map((url) => async (probeSignal) => {
+          const blocked = await settled(
+            safeProbe(() => fetcher.checkUrlBlocked(url, probeSignal)),
+            timeoutMs,
+            probeSignal
+          );
+          if (!blocked || probeSignal.aborted) {
+            return false;
+          }
+          const origin = originOf(url);
+          let blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
+          if (!blockedByCsp) {
+            const waited = await waitMs(CSP_VIOLATION_GRACE_MS, probeSignal);
+            if (!waited || probeSignal.aborted) {
+              return false;
+            }
+            blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
+          }
+          if (blockedByCsp) {
+            if (!probeOutside || probeSignal.aborted) {
+              return false;
+            }
+            return settled(
+              safeProbe(() => probeOutside(url, probeSignal)),
+              timeoutMs,
+              probeSignal
+            );
+          }
+          return true;
+        }),
+        signal
       );
-      failed = results.filter((result) => result.blocked).map((result) => result.url);
-      if (failed.length === 0) return false;
-      await new Promise((resolve) => setTimeout(resolve, CSP_VIOLATION_GRACE_MS));
     } finally {
       violationTarget.removeEventListener("securitypolicyviolation", onViolation);
     }
-    if (failed.some((url) => !cspBlockedOrigins.has(new URL(url).origin))) return true;
-    const probeOutside = fetcher.checkUrlBlockedOutsidePage?.bind(fetcher);
-    if (!probeOutside) return false;
-    const outside = await Promise.all(failed.map((url) => settled(probeOutside(url), timeoutMs)));
-    return outside.some((blocked) => blocked);
   }
-  async function checkBannerIds() {
+  function hasLayout(element) {
+    return element.isConnected && element.offsetHeight > 0 && element.offsetParent !== null;
+  }
+  function isAnyBaitHidden(baits) {
+    return baits.some((bait) => !hasLayout(bait));
+  }
+  async function checkBannerIds(signal) {
+    if (signal?.aborted || typeof document === "undefined" || !document.body) {
+      return false;
+    }
     const container = document.createElement("div");
     container.style.cssText = "position:absolute;left:-9999px;top:-9999px;";
+    const control = document.createElement("div");
+    control.innerHTML = "&nbsp;";
+    container.appendChild(control);
     const baits = AD_BANNER_IDS.map((id) => {
       const div = document.createElement("div");
       div.id = id;
@@ -2217,17 +2668,43 @@
       container.appendChild(div);
       return div;
     });
+    const startTime = nowMs();
     document.body.appendChild(container);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const blocked = baits.some(
-      (bait) => !bait.isConnected || bait.offsetHeight === 0 || bait.offsetParent === null
-    );
-    container.remove();
-    return blocked;
+    try {
+      const firstWait = await waitAnimationFrame(signal);
+      if (!firstWait || signal?.aborted) {
+        return false;
+      }
+      if (hasLayout(control) && isAnyBaitHidden(baits)) {
+        return true;
+      }
+      const elapsed = nowMs() - startTime;
+      const remainingMs = Math.max(
+        0,
+        Math.min(BANNER_CHECK_TIMEOUT_MS, BANNER_CHECK_TIMEOUT_MS - elapsed)
+      );
+      if (remainingMs > 0) {
+        const secondWait = await waitMs(remainingMs, signal);
+        if (!secondWait || signal?.aborted) {
+          return false;
+        }
+      }
+      return isAnyBaitHidden(baits);
+    } finally {
+      container.remove();
+    }
   }
-  async function detectAdblock(fetcher) {
-    const checks = await Promise.all([checkAdUrlsBlocked(fetcher), checkBannerIds()]);
-    return checks.some((blocked) => blocked);
+  async function detectAdblock(fetcher, signal) {
+    if (signal?.aborted) {
+      return false;
+    }
+    return raceAnyTrue(
+      [
+        (childSignal) => checkAdUrlsBlocked(fetcher, document, CONFIG.adblockTimeout, childSignal),
+        (childSignal) => checkBannerIds(childSignal)
+      ],
+      signal
+    );
   }
 
   // src/ui/utils/clickthrough.ts
@@ -2331,7 +2808,6 @@
     const { match, settings, services, i18n, fetcher, sessionStorage: sessionStorage2, currentHost, currentPathname, onClose } = options;
     const service = match.service;
     const shadowHost = createShadowHost();
-    appendToBody(shadowHost);
     const shadowRoot = shadowHost.attachShadow({ mode: "closed" });
     injectStyles(shadowRoot, getNotificationStyles());
     const container = document.createElement("div");
@@ -2391,8 +2867,7 @@
     content.appendChild(actionBtn);
     content.appendChild(hideSiteLink);
     body.appendChild(content);
-    const settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
-    body.appendChild(settingsPanel);
+    let settingsPanel = null;
     const infoLink = document.createElement("a");
     infoLink.className = "info-link";
     infoLink.href = "https://github.com/kristofferR/BonusVarsler";
@@ -2407,8 +2882,16 @@
     if (settings.getStartMinimized()) {
       container.classList.add("minimized");
     }
+    const cancelMount = appendToBody(shadowHost);
     let draggableCleanup = null;
+    let adblockController = null;
+    let isClosed = false;
     function closeNotification() {
+      if (isClosed) return;
+      isClosed = true;
+      cancelMount();
+      adblockController?.abort();
+      adblockController = null;
       draggableCleanup?.();
       shadowHost.remove();
       document.removeEventListener("keydown", handleKeydown);
@@ -2426,6 +2909,10 @@
     document.addEventListener("keydown", handleKeydown);
     const openSettings = (e) => {
       e.stopPropagation();
+      if (!settingsPanel) {
+        settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
+        body.appendChild(settingsPanel);
+      }
       content.classList.add("hidden");
       settingsPanel.classList.add("active");
       const spennIdInput = settingsPanel.querySelector(".spenn-id-input");
@@ -2467,15 +2954,26 @@
     if (service.type !== "code" && service.type !== "info" && actionBtn.getAttribute("aria-disabled") !== "true") {
       const originalHref = actionBtn.getAttribute("href") || "";
       const originalText = actionBtn.childNodes[0]?.textContent || "";
+      let isChecking = false;
+      const startAdblockController = () => {
+        adblockController?.abort();
+        const controller = new AbortController();
+        adblockController = controller;
+        return controller;
+      };
       const handleRecheck = async (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (isClosed || isChecking) return;
+        isChecking = true;
         if (actionBtn.childNodes[0]) {
           actionBtn.childNodes[0].textContent = i18n.getMessage("checkingAdblock");
         }
         recheckIcon.classList.add("spinning");
+        const controller = startAdblockController();
         try {
-          const isBlocked = await detectAdblock(fetcher);
+          const isBlocked = await detectAdblock(fetcher, controller.signal);
+          if (isClosed || controller.signal.aborted) return;
           if (isBlocked) {
             actionBtn.classList.add("adblock");
             if (actionBtn.childNodes[0]) {
@@ -2491,6 +2989,7 @@
             restoreActionButtonHref(actionBtn, originalHref);
           }
         } catch {
+          if (isClosed || controller.signal.aborted) return;
           actionBtn.classList.remove("adblock");
           actionBtn.style.animation = "";
           if (actionBtn.childNodes[0]) {
@@ -2498,7 +2997,10 @@
           }
           restoreActionButtonHref(actionBtn, originalHref);
         } finally {
-          recheckIcon.classList.remove("spinning");
+          isChecking = false;
+          if (!isClosed) {
+            recheckIcon.classList.remove("spinning");
+          }
         }
       };
       recheckIcon.addEventListener("click", handleRecheck);
@@ -2507,7 +3009,9 @@
           handleRecheck(e);
         }
       });
-      detectAdblock(fetcher).then((isBlocked) => {
+      const initialController = startAdblockController();
+      detectAdblock(fetcher, initialController.signal).then((isBlocked) => {
+        if (isClosed || initialController.signal.aborted) return;
         if (isBlocked) {
           actionBtn.classList.add("adblock");
           if (actionBtn.childNodes[0]) {
@@ -2575,39 +3079,46 @@
     const cashback = document.createElement("span");
     cashback.className = "cashback";
     cashback.textContent = cashbackText;
-    if (match.cashbackDetails && match.cashbackDetails.length > 1) {
+    const details = match.cashbackDetails;
+    if (details && details.length > 1) {
       cashback.classList.add("has-details");
-      const tooltip = document.createElement("div");
-      tooltip.className = "cashback-tooltip";
-      for (const detail of match.cashbackDetails) {
-        const item = document.createElement("div");
-        item.className = "cashback-tooltip-item";
-        const value = document.createElement("span");
-        value.className = "cashback-tooltip-value";
-        value.textContent = detail.type === "PERCENTAGE" ? `${detail.value}%` : `${detail.value} kr`;
-        const desc = document.createElement("span");
-        desc.className = "cashback-tooltip-desc";
-        desc.textContent = detail.description || "";
-        item.appendChild(value);
-        item.appendChild(desc);
-        tooltip.appendChild(item);
-      }
-      cashback.appendChild(tooltip);
+      let tooltip = null;
+      const ensureTooltip = () => {
+        if (tooltip) return tooltip;
+        tooltip = document.createElement("div");
+        tooltip.className = "cashback-tooltip";
+        for (const detail of details) {
+          const item = document.createElement("div");
+          item.className = "cashback-tooltip-item";
+          const value = document.createElement("span");
+          value.className = "cashback-tooltip-value";
+          value.textContent = detail.type === "PERCENTAGE" ? `${detail.value}%` : `${detail.value} kr`;
+          const desc = document.createElement("span");
+          desc.className = "cashback-tooltip-desc";
+          desc.textContent = detail.description || "";
+          item.appendChild(value);
+          item.appendChild(desc);
+          tooltip.appendChild(item);
+        }
+        cashback.appendChild(tooltip);
+        return tooltip;
+      };
       const positionTooltip = () => {
+        const tooltipEl = ensureTooltip();
         const containerRect = container.getBoundingClientRect();
         const isRightSide = container.classList.contains("bottom-right") || container.classList.contains("top-right");
         const bottom = window.innerHeight - containerRect.bottom;
-        tooltip.style.bottom = `${bottom}px`;
-        tooltip.style.top = "auto";
+        tooltipEl.style.bottom = `${bottom}px`;
+        tooltipEl.style.top = "auto";
         if (isRightSide) {
-          tooltip.style.right = `${window.innerWidth - containerRect.left + 12}px`;
-          tooltip.style.left = "auto";
+          tooltipEl.style.right = `${window.innerWidth - containerRect.left + 12}px`;
+          tooltipEl.style.left = "auto";
         } else {
-          tooltip.style.left = `${containerRect.right + 12}px`;
-          tooltip.style.right = "auto";
+          tooltipEl.style.left = `${containerRect.right + 12}px`;
+          tooltipEl.style.right = "auto";
         }
         const maxHeight = containerRect.bottom - 20;
-        tooltip.style.maxHeight = `${Math.min(maxHeight, window.innerHeight * 0.7)}px`;
+        tooltipEl.style.maxHeight = `${Math.min(maxHeight, window.innerHeight * 0.7)}px`;
       };
       cashback.addEventListener("mouseenter", positionTooltip);
       cashback.addEventListener("click", (e) => {
@@ -2774,10 +3285,9 @@
     }
     actionBtn.appendChild(recheckIcon);
     const replayAdblockFeedback = () => {
+      actionBtn.style.animation = "none";
+      void actionBtn.offsetWidth;
       actionBtn.style.animation = "shake 0.3s ease-in-out";
-      actionBtn.addEventListener("animationend", () => {
-        actionBtn.style.animation = "pulse 0.7s infinite alternate ease-in-out";
-      }, { once: true });
     };
     actionBtn.addEventListener("click", (e) => {
       if (actionBtn.classList.contains("adblock")) {
@@ -3043,9 +3553,8 @@
   }
   function createReminderNotification(options) {
     const { service, settings, i18n, onClose } = options;
-    const previousActiveElement = document.activeElement;
+    let previousActiveElement = document.activeElement;
     const shadowHost = createShadowHost();
-    appendToBody(shadowHost);
     const shadowRoot = shadowHost.attachShadow({ mode: "open" });
     const safeColor = isValidHexColor(service.color) ? service.color : "#4D4DFF";
     const styleOverride = `
@@ -3116,13 +3625,20 @@
     container.appendChild(header);
     container.appendChild(body);
     shadowRoot.appendChild(container);
+    const cancelMount = appendToBody(shadowHost);
     let draggableCleanup = null;
+    let isClosed = false;
     function closeNotification() {
+      if (isClosed) return;
+      isClosed = true;
+      cancelMount();
       draggableCleanup?.();
       shadowHost.remove();
       document.removeEventListener("keydown", handleKeydown);
-      if (previousActiveElement && typeof previousActiveElement.focus === "function") {
-        previousActiveElement.focus();
+      const elementToFocus = previousActiveElement;
+      previousActiveElement = null;
+      if (elementToFocus && typeof elementToFocus.focus === "function") {
+        elementToFocus.focus();
       }
       onClose?.();
     }
@@ -3336,42 +3852,59 @@
       i18n: getStaticI18n()
     };
     const { storage, sessionStorage: sessionStorage2, fetcher, i18n } = adapters;
-    if (await canSkipPage(storage, currentHost, currentPathname)) {
+    const gate = await evaluatePageGate(storage, currentHost, currentPathname);
+    if (gate.skip) {
       return;
     }
     if (countVisitAndCheckCooldown(sessionStorage2, currentHost, currentPathname)) {
       return;
     }
-    const result = await initialize(adapters, currentHost, currentPathname);
+    const result = await initialize(adapters, currentHost, currentPathname, gate.prefetched);
     if (result.status === "blocked") {
       return;
     }
-    const setupComplete = await storage.get(STORAGE_KEYS.setupComplete, false);
-    const setupShowCount = await storage.get(STORAGE_KEYS.setupShowCount, 0);
-    if (!setupComplete) {
-      if (setupShowCount === 0) {
-        const services = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;
-        await storage.set(STORAGE_KEYS.setupShowCount, 1);
-        createServiceSelector({
-          settings: result.settings,
-          services
-        });
-        return;
+    if (!result.settings.isSetupComplete()) {
+      const freshSetup = await storageGetMany(storage, [
+        STORAGE_KEYS.setupComplete,
+        STORAGE_KEYS.setupShowCount
+      ]);
+      const setupComplete = Boolean(freshSetup[STORAGE_KEYS.setupComplete] ?? false);
+      const setupShowCount = typeof freshSetup[STORAGE_KEYS.setupShowCount] === "number" ? freshSetup[STORAGE_KEYS.setupShowCount] : 0;
+      if (!setupComplete) {
+        if (setupShowCount === 0) {
+          const services = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;
+          await storage.set(STORAGE_KEYS.setupShowCount, 1);
+          createServiceSelector({
+            settings: result.settings,
+            services
+          });
+          return;
+        }
+        if (result.status !== "match") {
+          return;
+        }
+        if (setupShowCount === 1) {
+          await storage.set(STORAGE_KEYS.setupShowCount, 2);
+          createServiceSelector({
+            settings: result.settings,
+            services: result.feedManager.getServices()
+          });
+          return;
+        }
+        const loadedServices = [...result.settings.getEnabledServices()];
+        const allServices = Object.values(result.feedManager.getServices()).filter((s) => !s.comingSoon).map((s) => s.id);
+        await result.settings.setEnabledServices(allServices);
+        const storedServices = await storage.get(STORAGE_KEYS.enabledServices, null);
+        const expectedSorted = [...new Set(allServices)].sort((a, b) => a.localeCompare(b));
+        const persisted = Array.isArray(storedServices) ? storedServices.filter((id) => typeof id === "string") : null;
+        const persistedSorted = persisted !== null ? [...new Set(persisted)].sort((a, b) => a.localeCompare(b)) : null;
+        const servicesPersisted = persistedSorted !== null && persistedSorted.length === expectedSorted.length && persistedSorted.every((id, index) => id === expectedSorted[index]);
+        if (servicesPersisted) {
+          await result.settings.setSetupComplete(true);
+        } else {
+          result.settings.cacheEnabledServices(persisted ?? loadedServices);
+        }
       }
-      if (result.status !== "match") {
-        return;
-      }
-      if (setupShowCount === 1) {
-        await storage.set(STORAGE_KEYS.setupShowCount, 2);
-        createServiceSelector({
-          settings: result.settings,
-          services: result.feedManager.getServices()
-        });
-        return;
-      }
-      const allServices = Object.values(result.feedManager.getServices()).filter((s) => !s.comingSoon).map((s) => s.id);
-      await storage.set(STORAGE_KEYS.enabledServices, allServices);
-      await storage.set(STORAGE_KEYS.setupComplete, true);
     }
     const reminderServices = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;
     const reminderResult = isOnCashbackPage(

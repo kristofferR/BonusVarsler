@@ -8,6 +8,7 @@ export const CONFIG = {
   feedUrl:
     "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
   cacheDuration: 48 * 60 * 60 * 1000, // 48 hours
+  fallbackCacheDuration: 60 * 60 * 1000, // 1 hour: how often to retry GitHub while it is unreachable
   messageDuration: 10 * 60 * 1000, // 10 minutes
   pageVisitsBeforeCooldown: 3, // Start cooldown after this many page visits per site
   maxRetries: 5,
@@ -19,7 +20,12 @@ export const CONFIG = {
 export const STORAGE_KEYS = {
   feedData: "BonusVarsler_FeedData_v1",
   feedTime: "BonusVarsler_FeedTime_v1",
+  feedServices: "BonusVarsler_Services_v1",
   hostIndex: "BonusVarsler_HostIndex_v1",
+  hostBloom: "BonusVarsler_HostBloom_v1",
+  feedBucketPrefix: "BonusVarsler_FeedBucket_",
+  feedEtag: "BonusVarsler_FeedEtag_v1",
+  feedGeneration: "BonusVarsler_FeedGen_v1",
   hiddenSites: "BonusVarsler_HiddenSites",
   blacklistedSites: "BonusVarsler_BlacklistedSites",
   theme: "BonusVarsler_Theme",
@@ -34,6 +40,47 @@ export const STORAGE_KEYS = {
   spennId: "BonusVarsler_SpennId",
   version: "BonusVarsler_Version",
 } as const;
+
+export const SETTINGS_STORAGE_KEYS = [
+  STORAGE_KEYS.hiddenSites,
+  STORAGE_KEYS.blacklistedSites,
+  STORAGE_KEYS.theme,
+  STORAGE_KEYS.startMinimized,
+  STORAGE_KEYS.position,
+  STORAGE_KEYS.sitePositions,
+  STORAGE_KEYS.enabledServices,
+  STORAGE_KEYS.setupComplete,
+  STORAGE_KEYS.setupShowCount,
+  STORAGE_KEYS.spennId,
+  STORAGE_KEYS.language,
+] as const;
+
+// Number of sharded merchant buckets in local storage
+export const FEED_BUCKET_COUNT = 32;
+
+export function getFeedBucketKey(index: number): string {
+  return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
+}
+
+export const ALL_FEED_BUCKET_KEYS: readonly string[] = Array.from(
+  { length: FEED_BUCKET_COUNT },
+  (_, index) => getFeedBucketKey(index)
+);
+
+/**
+ * All persisted feed cache keys cleared on cache invalidation or migration.
+ * Deliberately excludes STORAGE_KEYS.feedGeneration so clearing advances the generation
+ * counter instead of resetting it.
+ */
+export const ALL_FEED_CACHE_KEYS: readonly string[] = [
+  STORAGE_KEYS.feedData,
+  STORAGE_KEYS.feedTime,
+  STORAGE_KEYS.feedServices,
+  STORAGE_KEYS.hostIndex,
+  STORAGE_KEYS.hostBloom,
+  STORAGE_KEYS.feedEtag,
+  ...ALL_FEED_BUCKET_KEYS,
+];
 
 // Legacy storage keys for migration cleanup (v3 and v4)
 export const LEGACY_KEYS = {

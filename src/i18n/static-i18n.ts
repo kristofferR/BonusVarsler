@@ -26,12 +26,12 @@ export class StaticI18n implements I18nAdapter {
       const subs = Array.isArray(substitutions) ? substitutions : [substitutions];
       subs.forEach((sub, index) => {
         const placeholder = `$${index + 1}`;
-        msg = msg.replace(placeholder, sub);
-        // Also handle named placeholders
+        msg = msg.replace(placeholder, () => sub);
+        // Also handle named placeholders without compiling per-call RegExp
         if (entry.placeholders) {
           for (const [name, config] of Object.entries(entry.placeholders)) {
             if (config.content === placeholder) {
-              msg = msg.replace(new RegExp(`\\$${name.toUpperCase()}\\$`, "g"), sub);
+              msg = msg.replaceAll(`$${name.toUpperCase()}$`, () => sub);
             }
           }
         }

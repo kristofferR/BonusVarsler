@@ -4,20 +4,28 @@
  */
 
 import type { StorageAdapter, SessionStorageAdapter } from "./storage/types.js";
+import { storageGetMany, supportsAtomicBatch } from "./storage/types.js";
 import type { FetchAdapter } from "./network/types.js";
 import type { I18nAdapter } from "./i18n/types.js";
 import {
-  PAGE_VISIT_COUNT_PREFIX,
-  CONFIG,
   CURRENT_VERSION,
   STORAGE_KEYS,
   getMessageShownKey,
 } from "./config/constants.js";
 import { DOMAIN_ALIASES } from "./config/domain-aliases.js";
-import { SERVICES_FALLBACK } from "./config/services.js";
-import { Settings } from "./core/settings.js";
+import { Settings, SETTINGS_STORAGE_KEYS } from "./core/settings.js";
 import { FeedManager, isKnownMerchantHost } from "./core/feed.js";
+import { getCandidateBucketKeys, mightContainHost } from "./core/host-filter.js";
 import { findBestOffer } from "./core/merchant-matching.js";
+import {
+  checkHostIndexValue,
+  evaluatePageGate,
+  canSkipPage,
+  countVisitAndCheckCooldown,
+  isOnCashbackPage,
+} from "./core/page-gate.js";
+export type { PageGateResult } from "./core/page-gate.js";
+export { evaluatePageGate, canSkipPage, countVisitAndCheckCooldown, isOnCashbackPage };
 
 /**
  * Platform adapters interface
@@ -27,63 +35,6 @@ export interface PlatformAdapters {
   sessionStorage: SessionStorageAdapter;
   fetcher: FetchAdapter;
   i18n: I18nAdapter;
-}
-
-/**
- * Cheap gate that runs on every page, before anything is written to the page.
- * Returns true when the page cannot need any UI: not a known merchant, not a
- * cashback portal, and no migration or first-run setup pending.
- */
-export async function canSkipPage(
-  storage: StorageAdapter,
-  currentHost: string,
-  currentPathname: string
-): Promise<boolean> {
-  // Cashback portals get a reminder even though they are not merchants
-  const allServiceIds = Object.keys(SERVICES_FALLBACK);
-  if (isOnCashbackPage(currentHost, currentPathname, allServiceIds, SERVICES_FALLBACK).isOnPage) {
-    return false;
-  }
-
-  const [version, setupComplete, isKnownHost] = await Promise.all([
-    storage.get<string | null>(STORAGE_KEYS.version, null),
-    storage.get<boolean>(STORAGE_KEYS.setupComplete, false),
-    isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES),
-  ]);
-
-  // A pending migration, unfinished setup or missing host index needs the full flow
-  return version === CURRENT_VERSION && setupComplete && isKnownHost === false;
-}
-
-/**
- * Count this page visit and check the per-page cooldown.
- * Returns true if we should skip the notification
- */
-export function countVisitAndCheckCooldown(
-  sessionStorage: SessionStorageAdapter,
-  currentHost: string,
-  currentPathname = "/"
-): boolean {
-  // Track page visits per host
-  const pageVisitKey = `${PAGE_VISIT_COUNT_PREFIX}${currentHost}`;
-  const currentVisits = parseInt(sessionStorage.get(pageVisitKey) ?? "0", 10);
-  const newVisitCount = currentVisits + 1;
-  sessionStorage.set(pageVisitKey, newVisitCount.toString());
-
-  // Only apply cooldown after enough page visits
-  if (newVisitCount <= CONFIG.pageVisitsBeforeCooldown) {
-    return false; // Show notification for first N visits
-  }
-
-  // Check cooldown after N visits
-  const messageShownKey = getMessageShownKey(currentHost, currentPathname);
-  const messageShownTime = sessionStorage.get(messageShownKey);
-  if (messageShownTime) {
-    const elapsed = Date.now() - parseInt(messageShownTime, 10);
-    if (elapsed < CONFIG.messageDuration) return true; // 10 minute cooldown
-  }
-
-  return false;
 }
 
 /**
@@ -101,7 +52,12 @@ export function markMessageShown(
 export type InitializeResult =
   | { status: "blocked" }
   | { status: "no-match"; settings: Settings }
-  | { status: "match"; settings: Settings; feedManager: FeedManager; match: NonNullable<ReturnType<typeof findBestOffer>> };
+  | {
+      status: "match";
+      settings: Settings;
+      feedManager: FeedManager;
+      match: NonNullable<ReturnType<typeof findBestOffer>>;
+    };
 
 /**
  * Initialize BonusVarsler
@@ -110,13 +66,86 @@ export type InitializeResult =
 export async function initialize(
   adapters: PlatformAdapters,
   currentHost: string,
-  currentPathname = "/"
+  currentPathname = "/",
+  prefetched?: Record<string, unknown>
 ): Promise<InitializeResult> {
   const { storage, fetcher, i18n } = adapters;
 
-  // Initialize settings first so we can bail out early
   const settings = new Settings(storage, currentHost);
-  await settings.load();
+  const useShardedCache = supportsAtomicBatch(storage);
+  const canPreloadShardedFeed = useShardedCache && typeof storage.getMany === "function";
+  const candidateBucketKeys = canPreloadShardedFeed
+    ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES)
+    : [];
+  let preloaded: Record<string, unknown> | undefined;
+
+  if (prefetched && STORAGE_KEYS.version in prefetched) {
+    if (prefetched[STORAGE_KEYS.version] !== CURRENT_VERSION) {
+      // Pending migration: run migrations and load post-migration settings first.
+      // Migration clears all feed cache keys, so feed will be fetched fresh below.
+      await settings.load(prefetched);
+    } else {
+      const hostMightMatch = useShardedCache
+        ? mightContainHost(prefetched[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) !== false
+        : checkHostIndexValue(prefetched[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES) !== false;
+      const keysToFetch: string[] = [];
+      for (const key of SETTINGS_STORAGE_KEYS) {
+        if (!(key in prefetched)) {
+          keysToFetch.push(key);
+        }
+      }
+      if (hostMightMatch) {
+        const feedKeys = canPreloadShardedFeed
+          ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys]
+          : useShardedCache
+            ? []
+            : [STORAGE_KEYS.feedTime];
+        for (const key of feedKeys) {
+          if (!(key in prefetched)) {
+            keysToFetch.push(key);
+          }
+        }
+      }
+
+      const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
+      preloaded = { ...prefetched };
+      for (const key of keysToFetch) {
+        preloaded[key] = fetched[key];
+      }
+      await settings.load(preloaded);
+    }
+  } else {
+    // No gate prefetch (e.g., cashback portal page or direct caller): batch everything in 1 IPC
+    const base = prefetched ?? {};
+    const desiredKeys = canPreloadShardedFeed
+      ? [
+          STORAGE_KEYS.version,
+          ...SETTINGS_STORAGE_KEYS,
+          STORAGE_KEYS.hostBloom,
+          STORAGE_KEYS.feedTime,
+          STORAGE_KEYS.feedServices,
+          ...candidateBucketKeys,
+        ]
+      : useShardedCache
+        ? [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostBloom]
+        : [
+            STORAGE_KEYS.version,
+            ...SETTINGS_STORAGE_KEYS,
+            STORAGE_KEYS.hostIndex,
+            STORAGE_KEYS.feedTime,
+          ];
+    const keysToFetch = desiredKeys.filter((key) => !(key in base));
+    const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
+    const combined: Record<string, unknown> = { ...base };
+    for (const key of keysToFetch) {
+      combined[key] = fetched[key];
+    }
+
+    await settings.load(combined);
+    if (combined[STORAGE_KEYS.version] === CURRENT_VERSION) {
+      preloaded = combined;
+    }
+  }
 
   // Check if site is hidden or blacklisted
   if (settings.isSiteHidden(currentHost) || settings.isSiteBlacklisted(currentHost)) {
@@ -126,19 +155,44 @@ export async function initialize(
   // Initialize feed manager
   const feedManager = new FeedManager(storage, fetcher);
 
-  // Quick host check (if index is cached)
-  const isKnown = await isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES);
-  if (isKnown === false) {
-    return { status: "no-match", settings }; // Definitely not a merchant
+  // Quick host check: use Bloom filter on sharded adapters, else check hostIndex
+  let bloomCheck =
+    useShardedCache && preloaded
+      ? mightContainHost(preloaded[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES)
+      : null;
+
+  // During incomplete first-run setup, Stage 1 admits non-merchant pages despite a Bloom
+  // miss. Re-check the current Bloom filter once before returning no-match so a feed
+  // refresh completed by another tab between Stage 1 and Stage 2 is not missed.
+  if (bloomCheck === false && !settings.isSetupComplete()) {
+    const freshBloom = await storage.get<unknown>(STORAGE_KEYS.hostBloom, null);
+    bloomCheck = mightContainHost(freshBloom, currentHost, DOMAIN_ALIASES);
+    if (bloomCheck !== false && preloaded) {
+      // Drop potentially stale feed keys so FeedManager reads fresh buckets for the match
+      preloaded = undefined;
+    }
   }
 
-  // Get full feed and find merchant
-  const feed = await feedManager.getFeed();
+  if (bloomCheck === false) {
+    return { status: "no-match", settings };
+  }
+
+  if (bloomCheck === null) {
+    const isKnown =
+      preloaded && STORAGE_KEYS.hostIndex in preloaded
+        ? checkHostIndexValue(preloaded[STORAGE_KEYS.hostIndex], currentHost, DOMAIN_ALIASES)
+        : await isKnownMerchantHost(storage, currentHost, DOMAIN_ALIASES);
+    if (isKnown === false) {
+      return { status: "no-match", settings }; // Definitely not a merchant
+    }
+  }
+
+  // Get only the relevant merchant bucket(s) and find best offer
+  const feed = await feedManager.getFeedForHost(currentHost, preloaded);
   if (!feed) {
     return { status: "no-match", settings };
   }
 
-  // Find best offer for this merchant
   const enabledServices = settings.getEnabledServices();
   const services = feedManager.getServices();
   const match = findBestOffer(feed, currentHost, enabledServices, services, currentPathname);
@@ -148,40 +202,7 @@ export async function initialize(
   }
 
   // Load language and messages only when we have a match and will show UI
-  const lang = await storage.get<string>(STORAGE_KEYS.language, "no");
-  await i18n.loadMessages(lang);
+  await i18n.loadMessages(settings.getLanguage());
 
   return { status: "match", settings, feedManager, match };
-}
-
-// Default cashback path patterns if service doesn't specify its own
-const DEFAULT_CASHBACK_PATHS = ["/cashback/", "/shop/", "/reward/"];
-
-/**
- * Check if we're on a cashback portal page for any enabled service
- */
-export function isOnCashbackPage(
-  currentHost: string,
-  pathname: string,
-  enabledServices: string[],
-  services: ReturnType<FeedManager["getServices"]>
-): { isOnPage: boolean; service: typeof services[string] | null } {
-  for (const serviceId of enabledServices) {
-    const service = services[serviceId];
-    if (!service?.reminderDomain) continue;
-
-    const isServiceDomain =
-      currentHost === service.reminderDomain ||
-      currentHost === "www." + service.reminderDomain;
-
-    // Check for cashback path patterns (service-specific or defaults)
-    const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
-    const isCashbackPath = patterns.some((pattern) => pathname.startsWith(pattern));
-
-    if (isServiceDomain && isCashbackPath) {
-      return { isOnPage: true, service };
-    }
-  }
-
-  return { isOnPage: false, service: null };
 }

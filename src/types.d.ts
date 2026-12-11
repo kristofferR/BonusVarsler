@@ -20,8 +20,21 @@ declare namespace chrome {
   }
 
   namespace runtime {
+    interface PortEvent<T extends (...args: never[]) => void> {
+      addListener(callback: T): void;
+      removeListener(callback: T): void;
+    }
+    interface Port {
+      name: string;
+      postMessage(message: unknown): void;
+      disconnect(): void;
+      onMessage: PortEvent<(message: unknown) => void>;
+      onDisconnect: PortEvent<() => void>;
+    }
+    const lastError: { message?: string } | undefined;
     function getURL(path: string): string;
     function sendMessage(message: unknown): Promise<unknown>;
+    function connect(connectInfo?: { name?: string }): Port;
   }
 }
 

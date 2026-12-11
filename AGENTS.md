@@ -25,11 +25,14 @@ src/
 │   └── domain-aliases.ts   # Domain → canonical host mappings
 ├── core/
 │   ├── settings.ts         # User settings management
-│   ├── feed.ts             # Feed fetching and caching
+│   ├── feed.ts             # Feed fetching and caching (sharded, generation-checked)
+│   ├── page-gate.ts        # Cheap Stage-1 skip decision (Bloom filter, cooldown)
+│   ├── host-filter.ts      # Bloom filter + merchant bucket hashing
 │   ├── merchant-matching.ts # Host matching logic
 │   └── adblock-detection.ts # Adblock detection
 ├── platform/
-│   ├── extension.ts        # Browser extension entry point
+│   ├── extension.ts        # Browser extension entry point (Stage-1 gate)
+│   ├── extension-ui.ts     # Lazily imported Stage-2 UI (content-ui.js)
 │   └── userscript.ts       # Userscript entry point
 ├── storage/
 │   ├── types.ts            # StorageAdapter interface
@@ -60,7 +63,8 @@ src/
 
 ### Output Files (bundled from TypeScript)
 
-- `content.js` - Extension content script (bundled from `src/platform/extension.ts`)
+- `content.js` - Lightweight extension content script that decides whether the page needs UI (bundled from `src/platform/extension.ts`)
+- `content-ui.js` - UI chunk that `content.js` loads with `import()` only on pages that pass the gate (possible merchant matches, cashback portals, unfinished first-run setup) (bundled from `src/platform/extension-ui.ts`; listed in `web_accessible_resources`)
 - `BonusVarsler.user.js` - Userscript (bundled from `src/platform/userscript.ts`)
 - `Trumf-Bonusvarsler-Lite.user.js` - Legacy userscript copy
 
@@ -118,7 +122,10 @@ Each platform (extension/userscript) provides its own implementations in `src/pl
 
 Defined in `src/config/constants.ts`:
 
-- `BonusVarsler_FeedData_v1` / `_FeedTime_v1` / `_HostIndex_v1` - Cached feed
+- `BonusVarsler_FeedTime_v1` / `_FeedEtag_v1` - Feed cache timestamp and HTTP validator
+- `BonusVarsler_Services_v1` / `_FeedBucket_0`…`_31` / `_HostBloom_v1` - Sharded feed cache (extension): services, 32 merchant buckets, Bloom filter for the page gate
+- `BonusVarsler_FeedData_v1` / `_HostIndex_v1` - Monolithic feed cache (userscript, and legacy fallback)
+- `BonusVarsler_FeedGen_v1` - Feed cache generation. In the extension, every commit/clear goes through the background worker and advances it, so a late write can't revive a cleared cache. The userscript keeps the key too, but GM storage has no cross-tab serialization, so the guarantee does not hold there
 - `BonusVarsler_HiddenSites` - Array of hidden hostnames
 - `BonusVarsler_Theme` - "light", "dark", or "system"
 - `BonusVarsler_StartMinimized` - Boolean

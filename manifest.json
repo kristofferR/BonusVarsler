@@ -54,14 +54,14 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["_locales/*/*.json"],
+      "resources": ["_locales/*/*.json", "content-ui.js"],
       "matches": ["<all_urls>"]
     }
   ],
   "browser_specific_settings": {
     "gecko": {
       "id": "trumf-bonusvarsler-lite@kristofferR",
-      "strict_min_version": "142.0",
+      "strict_min_version": "146.0",
       "granted_host_permissions": true,
       "data_collection_permissions": {
         "required": ["none"],

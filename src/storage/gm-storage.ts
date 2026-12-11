@@ -3,6 +3,8 @@
  */
 
 import type { StorageAdapter } from "./types.js";
+import { normalizeFeedGeneration } from "./types.js";
+import { ALL_FEED_CACHE_KEYS, STORAGE_KEYS } from "../config/constants.js";
 import { LocalSessionStorage, getLocalSessionStorage } from "./local-session-storage.js";
 
 // GM API declarations
@@ -57,6 +59,65 @@ export class GMStorage implements StorageAdapter {
     } catch {
       // Fail silently
     }
+  }
+
+  async getMany(keys: string[]): Promise<Record<string, unknown>> {
+    if (keys.length === 0) {
+      return {};
+    }
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await this.get<unknown>(key, undefined)] as const)
+    );
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of entries) {
+      if (value !== undefined) {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
+
+  async clearFeedCache(): Promise<number> {
+    const hasAsyncGM =
+      typeof GM !== "undefined" &&
+      typeof GM.getValue === "function" &&
+      typeof GM.deleteValue === "function" &&
+      typeof GM.setValue === "function";
+    const hasSyncGM =
+      typeof GM_getValue === "function" &&
+      typeof GM_deleteValue === "function" &&
+      typeof GM_setValue === "function";
+
+    if (!hasAsyncGM && !hasSyncGM) {
+      throw new Error("GM storage unavailable");
+    }
+
+    // Read the generation through the GM API directly (not the best-effort get()), so a failed
+    // read propagates instead of silently resetting the counter to 0.
+    const rawGen = hasAsyncGM
+      ? await GM.getValue<unknown>(STORAGE_KEYS.feedGeneration, 0)
+      : GM_getValue<unknown>(STORAGE_KEYS.feedGeneration, 0);
+    const nextGen = normalizeFeedGeneration(rawGen) + 1;
+
+    const keys = [...ALL_FEED_CACHE_KEYS];
+    if (hasAsyncGM) {
+      const results = await Promise.allSettled(keys.map((key) => GM.deleteValue(key)));
+      const firstError = results.find((r) => r.status === "rejected");
+      if (firstError && firstError.status === "rejected") {
+        throw firstError.reason;
+      }
+    } else {
+      for (const key of keys) {
+        GM_deleteValue(key);
+      }
+    }
+
+    if (hasAsyncGM) {
+      await GM.setValue(STORAGE_KEYS.feedGeneration, nextGen);
+    } else {
+      GM_setValue(STORAGE_KEYS.feedGeneration, nextGen);
+    }
+    return nextGen;
   }
 }
 

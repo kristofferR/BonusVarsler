@@ -24,14 +24,209 @@ function aliasPlugin(): esbuild.Plugin {
   };
 }
 
-// Read CSS file and return as a string for injection
-// Note: No minification to avoid corrupting CSS string literals (content:, data URLs, etc.)
+type CssToken =
+  | { kind: "ws" }
+  | { kind: "comment" }
+  | { kind: "string" | "url" | "punct" | "other"; value: string };
+
+const CSS_PUNCT_CHARS = new Set(["{", "}", ";", ",", ":", "(", ")"]);
+
+function isCssIdentChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[a-zA-Z0-9_-]/.test(ch);
+}
+
+/**
+ * Deterministically strips CSS comments and collapses redundant whitespace
+ * outside quoted strings and unquoted url(...) values, preserving calc()
+ * operators, @media combinators, descendant selectors, and string literals.
+ */
+export function compactCSS(css: string): string {
+  const tokens: CssToken[] = [];
+  const len = css.length;
+  let i = 0;
+
+  const pushWs = () => {
+    if (tokens.length > 0 && tokens[tokens.length - 1]?.kind !== "ws") {
+      tokens.push({ kind: "ws" });
+    }
+  };
+
+  while (i < len) {
+    const ch = css[i]!;
+
+    // Whitespace
+    if (/\s/.test(ch)) {
+      while (i < len && /\s/.test(css[i]!)) i++;
+      pushWs();
+      continue;
+    }
+
+    // Block comment /* ... */: keep as a non-whitespace separator so tokens like
+    // `solid/**/red` never fuse into `solidred`, while `.foo/**/:hover` stays `.foo:hover`.
+    if (ch === "/" && css[i + 1] === "*") {
+      i += 2;
+      while (i < len && !(css[i] === "*" && css[i + 1] === "/")) i++;
+      if (i < len) i += 2;
+      if (tokens.length > 0 && tokens[tokens.length - 1]?.kind !== "ws" && tokens[tokens.length - 1]?.kind !== "comment") {
+        tokens.push({ kind: "comment" });
+      }
+      continue;
+    }
+
+    // Quoted string literal ('...' or "...") — preserve verbatim
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      const start = i++;
+      while (i < len) {
+        if (css[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (css[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      tokens.push({ kind: "string", value: css.slice(start, i) });
+      continue;
+    }
+
+    // Unquoted url(...) — preserve URL payload verbatim (including data: URLs)
+    if (
+      (ch === "u" || ch === "U") &&
+      css.slice(i, i + 4).toLowerCase() === "url(" &&
+      !isCssIdentChar(css[i - 1])
+    ) {
+      let j = i + 4;
+      while (j < len && /\s/.test(css[j]!)) j++;
+      if (css[j] !== '"' && css[j] !== "'") {
+        const valueStart = j;
+        while (j < len && css[j] !== ")") {
+          if (css[j] === "\\") {
+            j += 2;
+            continue;
+          }
+          j++;
+        }
+        const rawUrl = css.slice(valueStart, j).trim();
+        if (j < len && css[j] === ")") j++;
+        tokens.push({ kind: "url", value: `url(${rawUrl})` });
+        i = j;
+        continue;
+      }
+    }
+
+    // Structural punctuation
+    if (CSS_PUNCT_CHARS.has(ch)) {
+      tokens.push({ kind: "punct", value: ch });
+      i++;
+      continue;
+    }
+
+    // Other characters (identifiers, numbers, operators, etc.)
+    const start = i++;
+    while (i < len) {
+      const next = css[i]!;
+      if (
+        /\s/.test(next) ||
+        next === '"' ||
+        next === "'" ||
+        CSS_PUNCT_CHARS.has(next) ||
+        (next === "/" && css[i + 1] === "*")
+      ) {
+        break;
+      }
+      if (
+        (next === "u" || next === "U") &&
+        css.slice(i, i + 4).toLowerCase() === "url(" &&
+        !isCssIdentChar(css[i - 1])
+      ) {
+        break;
+      }
+      i++;
+    }
+    tokens.push({ kind: "other", value: css.slice(start, i) });
+  }
+
+  while (
+    tokens.length > 0 &&
+    (tokens[tokens.length - 1]?.kind === "ws" || tokens[tokens.length - 1]?.kind === "comment")
+  ) {
+    tokens.pop();
+  }
+
+  let out = "";
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const tok = tokens[idx]!;
+    if (tok.kind === "comment") {
+      const prev = tokens[idx - 1];
+      const next = tokens[idx + 1];
+      if (prev?.kind === "other" && next?.kind === "other") {
+        out += " ";
+      }
+      continue;
+    }
+    if (tok.kind === "ws") {
+      const prev = tokens[idx - 1];
+      const next = tokens[idx + 1];
+      if (!prev || !next) continue;
+
+      const prevP = prev.kind === "punct" ? prev.value : "";
+      const nextP = next.kind === "punct" ? next.value : "";
+
+      if (prevP === "{" || prevP === "}" || prevP === ";" || prevP === "(") {
+        continue;
+      }
+      if (
+        (prevP === ":" || prevP === ",") &&
+        nextP !== ";" &&
+        nextP !== "}" &&
+        nextP !== ")"
+      ) {
+        continue;
+      }
+      if (
+        nextP === "{" ||
+        nextP === "}" ||
+        nextP === ";" ||
+        nextP === "," ||
+        nextP === ")"
+      ) {
+        continue;
+      }
+
+      out += " ";
+      continue;
+    }
+
+    if (tok.kind === "punct" && tok.value === ";") {
+      let nextIdx = idx + 1;
+      while (
+        nextIdx < tokens.length &&
+        (tokens[nextIdx]?.kind === "ws" || tokens[nextIdx]?.kind === "comment")
+      ) {
+        nextIdx++;
+      }
+      const nextNonWs = tokens[nextIdx];
+      if (nextNonWs?.kind === "punct" && nextNonWs.value === "}") {
+        continue;
+      }
+    }
+
+    out += tok.value;
+  }
+
+  return out;
+}
+
+// Read CSS file, strip comments/excess whitespace safely, and return as a string for injection
 function inlineCSS(): esbuild.Plugin {
   return {
     name: "inline-css",
     setup(build) {
       build.onLoad({ filter: /\.css$/ }, async (args) => {
-        const css = await Bun.file(args.path).text();
+        const css = compactCSS(await Bun.file(args.path).text());
         return {
           contents: `export default ${JSON.stringify(css)};`,
           loader: "js",
@@ -136,11 +331,15 @@ async function build() {
 
   // Check if entry points exist
   const extensionEntry = path.join(SRC, "platform", "extension.ts");
+  const extensionUiEntry = path.join(SRC, "platform", "extension-ui.ts");
   const userscriptEntry = path.join(SRC, "platform", "userscript.ts");
 
   const missingEntries: string[] = [];
   if (!fs.existsSync(extensionEntry)) {
     missingEntries.push(extensionEntry);
+  }
+  if (!fs.existsSync(extensionUiEntry)) {
+    missingEntries.push(extensionUiEntry);
   }
   if (!fs.existsSync(userscriptEntry)) {
     missingEntries.push(userscriptEntry);
@@ -159,7 +358,7 @@ async function build() {
     bundle: true,
     format: "iife",
     target: "es2022",
-    minify: false, // Keep readable for debugging
+    minify: false, // Keep unminified for AMO review and debugging
     plugins: [aliasPlugin(), inlineCSS(), inlinePNG(), jsonPlugin()],
     logLevel: "info",
   };
@@ -175,6 +374,20 @@ async function build() {
     },
   });
   console.log("   ✓ content.js");
+
+  // Build lazy Stage-2 extension UI chunk (single self-contained ESM, zero relative imports)
+  console.log("\n📦 Building extension UI chunk...");
+  await esbuild.build({
+    ...commonOptions,
+    format: "esm",
+    splitting: false,
+    entryPoints: [extensionUiEntry],
+    outfile: path.join(ROOT, "content-ui.js"),
+    define: {
+      "process.env.PLATFORM": '"extension"',
+    },
+  });
+  console.log("   ✓ content-ui.js");
 
   // Build userscript
   console.log("\n📦 Building userscript...");
@@ -214,7 +427,9 @@ async function build() {
   console.log("\n✅ Bundle complete!");
 }
 
-build().catch((err) => {
-  console.error("❌ Bundle failed:", err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  build().catch((err) => {
+    console.error("❌ Bundle failed:", err);
+    process.exit(1);
+  });
+}
