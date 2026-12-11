@@ -124,6 +124,8 @@ function createManifest(platform) {
     manifest.browser_specific_settings = {
       gecko: {
         id: EXTENSION_CONFIG.firefoxId,
+        // 146: earlier versions let a page's CSP block the content script's import() of
+        // content-ui.js (Mozilla bug 1988419), silently dropping the notification UI
         strict_min_version: "146.0",
         granted_host_permissions: true,
         data_collection_permissions: {

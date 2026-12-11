@@ -54,7 +54,7 @@
       return;
     }
     const settled2 = await Promise.allSettled(
-      entries.map(([key, value]) => storage.set(key, value))
+      entries.map(async ([key, value]) => storage.set(key, value))
     );
     const firstRejected = settled2.find((r) => r.status === "rejected");
     if (firstRejected && firstRejected.status === "rejected") {
@@ -305,11 +305,13 @@
       return result;
     }
     async clearFeedCache() {
-      const hasAsyncGM = typeof GM !== "undefined" && typeof GM.deleteValue === "function" && typeof GM.setValue === "function";
-      const hasSyncGM = typeof GM_deleteValue === "function" && typeof GM_setValue === "function";
+      const hasAsyncGM = typeof GM !== "undefined" && typeof GM.getValue === "function" && typeof GM.deleteValue === "function" && typeof GM.setValue === "function";
+      const hasSyncGM = typeof GM_getValue === "function" && typeof GM_deleteValue === "function" && typeof GM_setValue === "function";
       if (!hasAsyncGM && !hasSyncGM) {
         throw new Error("GM storage unavailable");
       }
+      const rawGen = hasAsyncGM ? await GM.getValue(STORAGE_KEYS.feedGeneration, 0) : GM_getValue(STORAGE_KEYS.feedGeneration, 0);
+      const nextGen = normalizeFeedGeneration(rawGen) + 1;
       const keys = [...ALL_FEED_CACHE_KEYS];
       if (hasAsyncGM) {
         const results = await Promise.allSettled(keys.map((key) => GM.deleteValue(key)));
@@ -322,8 +324,6 @@
           GM_deleteValue(key);
         }
       }
-      const rawGen = await this.get(STORAGE_KEYS.feedGeneration, 0);
-      const nextGen = normalizeFeedGeneration(rawGen) + 1;
       if (hasAsyncGM) {
         await GM.setValue(STORAGE_KEYS.feedGeneration, nextGen);
       } else {
@@ -907,6 +907,13 @@
       this.cache.enabledServices = updated;
       await this.storage.set(STORAGE_KEYS.enabledServices, updated);
     }
+    /**
+     * Update the in-memory selection without writing storage (e.g. to adopt a selection another
+     * tab persisted, or roll back after a failed write without clobbering that tab's save).
+     */
+    cacheEnabledServices(services) {
+      this.cache.enabledServices = services;
+    }
     async setEnabledServices(services) {
       this.cache.enabledServices = services;
       await this.storage.set(STORAGE_KEYS.enabledServices, services);
@@ -1483,6 +1490,18 @@ ${hostList.join("\n")}
             } catch {
               outcome = "error";
             }
+            if (outcome === "error") {
+              const genValues = await storageGetMany(this.storage, [STORAGE_KEYS.feedGeneration]);
+              const persistedGen = genValues[STORAGE_KEYS.feedGeneration];
+              if (persistedGen === void 0 || persistedGen === null) {
+                outcome = "conflict";
+              } else {
+                conflictGeneration = normalizeFeedGeneration(persistedGen);
+                if (conflictGeneration !== capturedGeneration) {
+                  outcome = "conflict";
+                }
+              }
+            }
             if (outcome !== "committed") {
               const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
               if (newer) {
@@ -1496,6 +1515,10 @@ ${hostList.join("\n")}
                 );
                 if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                   if (retry.fromFallback) {
+                    const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+                    if (fresher) {
+                      return fresher;
+                    }
                     this.updateServicesFromFeed(retry.feed);
                     return retry.feed;
                   }
@@ -2188,6 +2211,7 @@ ${hostList.join("\n")}
     let startY = 0;
     let startLeft = 0;
     let startTop = 0;
+    let touchId = null;
     function getContainerRect() {
       return container.getBoundingClientRect();
     }
@@ -2219,6 +2243,7 @@ ${hostList.join("\n")}
       document.removeEventListener("touchcancel", onDragEnd, true);
     }
     function onDragStart(e) {
+      if (isDragging) return;
       hasMoved = false;
       const isTouch = e.type === "touchstart";
       if (!isTouch && e.button !== 0) {
@@ -2237,6 +2262,7 @@ ${hostList.join("\n")}
         if (!touch) {
           return;
         }
+        touchId = touch.identifier;
         startX = touch.clientX;
         startY = touch.clientY;
       } else {
@@ -2264,6 +2290,10 @@ ${hostList.join("\n")}
     }
     function onDragMove(e) {
       if (!isDragging) return;
+      if (e.type === "mousemove" && (e.buttons & 1) === 0) {
+        finishDrag();
+        return;
+      }
       let clientX;
       let clientY;
       if (e.type === "touchmove") {
@@ -2295,9 +2325,18 @@ ${hostList.join("\n")}
       e.preventDefault();
       container.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
     }
-    function onDragEnd() {
+    function onDragEnd(e) {
       if (!isDragging) return;
+      if (e.type === "mouseup") {
+        if (e.button !== 0) return;
+      } else if (touchId !== null && !Array.from(e.changedTouches).some((t) => t.identifier === touchId)) {
+        return;
+      }
+      finishDrag();
+    }
+    function finishDrag() {
       isDragging = false;
+      touchId = null;
       detachDocumentListeners();
       const shouldSnap = hasMoved || wasMidSnap;
       const didMove = hasMoved;
@@ -2355,6 +2394,7 @@ ${hostList.join("\n")}
     container.addEventListener("touchstart", onDragStart, { passive: true });
     return function cleanup() {
       isDragging = false;
+      touchId = null;
       wasMidSnap = false;
       pendingSnapPosition = null;
       clearSnapTimer();
@@ -3790,19 +3830,17 @@ ${hostList.join("\n")}
           });
           return;
         }
-        const previousServices = [...result.settings.getEnabledServices()];
         const allServices = Object.values(result.feedManager.getServices()).filter((s) => !s.comingSoon).map((s) => s.id);
         await result.settings.setEnabledServices(allServices);
         const storedServices = await storage.get(STORAGE_KEYS.enabledServices, null);
         const expectedSorted = [...new Set(allServices)].sort((a, b) => a.localeCompare(b));
-        const persistedSorted = Array.isArray(storedServices) ? [...new Set(storedServices.filter((id) => typeof id === "string"))].sort(
-          (a, b) => a.localeCompare(b)
-        ) : null;
+        const persisted = Array.isArray(storedServices) ? storedServices.filter((id) => typeof id === "string") : null;
+        const persistedSorted = persisted !== null ? [...new Set(persisted)].sort((a, b) => a.localeCompare(b)) : null;
         const servicesPersisted = persistedSorted !== null && persistedSorted.length === expectedSorted.length && persistedSorted.every((id, index) => id === expectedSorted[index]);
         if (servicesPersisted) {
           await result.settings.setSetupComplete(true);
         } else {
-          await result.settings.setEnabledServices(previousServices);
+          result.settings.cacheEnabledServices(persisted);
         }
       }
     }

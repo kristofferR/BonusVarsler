@@ -29,6 +29,7 @@ export function makeCornerDraggable(
   let startY = 0;
   let startLeft = 0;
   let startTop = 0;
+  let touchId: number | null = null;
 
   function getContainerRect(): DOMRect {
     return container.getBoundingClientRect();
@@ -65,6 +66,9 @@ export function makeCornerDraggable(
   }
 
   function onDragStart(e: MouseEvent | TouchEvent): void {
+    // A second button or finger must not reset or restart the drag already in progress
+    if (isDragging) return;
+
     // Clear any stale drag-click suppression from a previous drag whose mouseup landed outside container
     hasMoved = false;
 
@@ -91,6 +95,7 @@ export function makeCornerDraggable(
       if (!touch) {
         return;
       }
+      touchId = touch.identifier;
       startX = touch.clientX;
       startY = touch.clientY;
     } else {
@@ -126,6 +131,13 @@ export function makeCornerDraggable(
 
   function onDragMove(e: MouseEvent | TouchEvent): void {
     if (!isDragging) return;
+
+    // The initiating left-button release never reached the page (e.g. it landed on an open
+    // context menu): finish the drag instead of following a released pointer.
+    if (e.type === "mousemove" && ((e as MouseEvent).buttons & 1) === 0) {
+      finishDrag();
+      return;
+    }
 
     let clientX: number;
     let clientY: number;
@@ -165,9 +177,23 @@ export function makeCornerDraggable(
     container.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
   }
 
-  function onDragEnd(): void {
+  function onDragEnd(e: MouseEvent | TouchEvent): void {
     if (!isDragging) return;
+    // Only the release (or cancellation) of the initiating input ends the drag
+    if (e.type === "mouseup") {
+      if ((e as MouseEvent).button !== 0) return;
+    } else if (
+      touchId !== null &&
+      !Array.from((e as TouchEvent).changedTouches).some((t) => t.identifier === touchId)
+    ) {
+      return;
+    }
+    finishDrag();
+  }
+
+  function finishDrag(): void {
     isDragging = false;
+    touchId = null;
     detachDocumentListeners();
 
     const shouldSnap = hasMoved || wasMidSnap;
@@ -249,6 +275,7 @@ export function makeCornerDraggable(
   // Return cleanup function
   return function cleanup(): void {
     isDragging = false;
+    touchId = null;
     wasMidSnap = false;
     pendingSnapPosition = null;
     clearSnapTimer();

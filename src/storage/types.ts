@@ -109,8 +109,10 @@ export async function storageSetMany(
   }
   // Wait for every started split write to settle before propagating failure so a queued
   // clear/commit cannot overtake still-pending writes.
+  // async callback turns a synchronous throw into a rejection so allSettled still waits for
+  // the writes that already started.
   const settled = await Promise.allSettled(
-    entries.map(([key, value]) => storage.set(key, value))
+    entries.map(async ([key, value]) => storage.set(key, value))
   );
   const firstRejected = settled.find((r) => r.status === "rejected");
   if (firstRejected && firstRejected.status === "rejected") {

@@ -80,14 +80,24 @@ export class GMStorage implements StorageAdapter {
   async clearFeedCache(): Promise<number> {
     const hasAsyncGM =
       typeof GM !== "undefined" &&
+      typeof GM.getValue === "function" &&
       typeof GM.deleteValue === "function" &&
       typeof GM.setValue === "function";
     const hasSyncGM =
-      typeof GM_deleteValue === "function" && typeof GM_setValue === "function";
+      typeof GM_getValue === "function" &&
+      typeof GM_deleteValue === "function" &&
+      typeof GM_setValue === "function";
 
     if (!hasAsyncGM && !hasSyncGM) {
       throw new Error("GM storage unavailable");
     }
+
+    // Read the generation through the GM API directly (not the best-effort get()), so a failed
+    // read propagates instead of silently resetting the counter to 0.
+    const rawGen = hasAsyncGM
+      ? await GM.getValue<unknown>(STORAGE_KEYS.feedGeneration, 0)
+      : GM_getValue<unknown>(STORAGE_KEYS.feedGeneration, 0);
+    const nextGen = normalizeFeedGeneration(rawGen) + 1;
 
     const keys = [...ALL_FEED_CACHE_KEYS];
     if (hasAsyncGM) {
@@ -102,8 +112,6 @@ export class GMStorage implements StorageAdapter {
       }
     }
 
-    const rawGen = await this.get<unknown>(STORAGE_KEYS.feedGeneration, 0);
-    const nextGen = normalizeFeedGeneration(rawGen) + 1;
     if (hasAsyncGM) {
       await GM.setValue(STORAGE_KEYS.feedGeneration, nextGen);
     } else {

@@ -493,6 +493,7 @@ describe("makeCornerDraggable optimizations", () => {
 
     // Move past threshold toward top-left
     const move1 = Object.assign(new Event("mousemove", { cancelable: true }), {
+      buttons: 1,
       clientX: 100,
       clientY: 100,
     });
@@ -504,6 +505,7 @@ describe("makeCornerDraggable optimizations", () => {
 
     // Second move updates transform only — anchored left/top do NOT mutate
     const move2 = Object.assign(new Event("mousemove", { cancelable: true }), {
+      buttons: 1,
       clientX: 80,
       clientY: 90,
     });
@@ -513,7 +515,7 @@ describe("makeCornerDraggable optimizations", () => {
     expect(container.style.transform).toBe("translate3d(-520px, -410px, 0)");
 
     // Release -> detaches document listeners immediately and snaps via transform
-    mockDoc.dispatchEvent(new Event("mouseup"));
+    mockDoc.dispatchEvent(Object.assign(new Event("mouseup"), { button: 0 }));
     expect(mockDoc.listenerTypes()).toEqual([]);
     expect(container.classList.contains("snapping")).toBe(true);
     expect(container.style.transform).toBe("translate3d(-500px, -400px, 0)");
@@ -538,7 +540,7 @@ describe("makeCornerDraggable optimizations", () => {
     expect(mockDoc.listenerTypes()).toEqual([]);
 
     const touchStart = Object.assign(new Event("touchstart", { bubbles: true }), {
-      touches: [{ clientX: 600, clientY: 500 }],
+      touches: [{ identifier: 1, clientX: 600, clientY: 500 }],
     });
     container.dispatchEvent(touchStart);
 
@@ -547,7 +549,7 @@ describe("makeCornerDraggable optimizations", () => {
     expect(touchMoveRec?.options).toEqual({ passive: false });
 
     // touchcancel must cleanly detach all document listeners
-    mockDoc.dispatchEvent(new Event("touchcancel"));
+    mockDoc.dispatchEvent(Object.assign(new Event("touchcancel"), { changedTouches: [{ identifier: 1 }] }));
     expect(mockDoc.listenerTypes()).toEqual([]);
 
     cleanup();
@@ -566,8 +568,8 @@ describe("makeCornerDraggable optimizations", () => {
     Object.defineProperty(down, "target", { value: header });
     EventTarget.prototype.dispatchEvent.call(container, down);
 
-    mockDoc.dispatchEvent(Object.assign(new Event("mousemove", { cancelable: true }), { clientX: 100, clientY: 100 }));
-    mockDoc.dispatchEvent(new Event("mouseup"));
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove", { cancelable: true }), { buttons: 1, clientX: 100, clientY: 100 }));
+    mockDoc.dispatchEvent(Object.assign(new Event("mouseup"), { button: 0 }));
     expect(container.classList.contains("snapping")).toBe(true);
 
     // Close / cleanup before the 350ms snap timer fires
@@ -578,6 +580,65 @@ describe("makeCornerDraggable optimizations", () => {
     // Stale snap callback must NOT have run after cleanup
     expect(container.classList.contains("top-left")).toBe(false);
     expect(container.classList.contains("snapping")).toBe(true);
+  });
+
+  test("a second button press/release mid-drag does not reset or end the drag", () => {
+    const container = new MockElement("div");
+    container.className = "container bottom-right";
+    const header = new MockElement("div");
+    header.className = "header";
+    container.appendChild(header);
+    const button = new MockElement("button");
+    container.appendChild(button);
+
+    const saved: string[] = [];
+    const cleanup = makeCornerDraggable(container as unknown as HTMLElement, async (pos) => {
+      saved.push(pos);
+    });
+
+    const down = Object.assign(new Event("mousedown"), { button: 0, clientX: 600, clientY: 500 });
+    Object.defineProperty(down, "target", { value: header });
+    EventTarget.prototype.dispatchEvent.call(container, down);
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove", { cancelable: true }), { buttons: 1, clientX: 100, clientY: 100 }));
+    expect(container.classList.contains("dragging")).toBe(true);
+
+    // Right-click over a control mid-drag: ignored, drag stays active
+    const rightDown = Object.assign(new Event("mousedown"), { button: 2, clientX: 100, clientY: 100 });
+    Object.defineProperty(rightDown, "target", { value: button });
+    EventTarget.prototype.dispatchEvent.call(container, rightDown);
+    mockDoc.dispatchEvent(Object.assign(new Event("mouseup"), { button: 2 }));
+    expect(container.classList.contains("dragging")).toBe(true);
+    expect(mockDoc.listenerTypes()).toEqual(["mousemove", "mouseup"]);
+
+    // Releasing the initiating button still snaps and saves
+    mockDoc.dispatchEvent(Object.assign(new Event("mouseup"), { button: 0 }));
+    expect(container.classList.contains("dragging")).toBe(false);
+    expect(container.classList.contains("snapping")).toBe(true);
+    expect(saved).toEqual(["top-left"]);
+
+    cleanup();
+  });
+
+  test("a lost left-button release ends the drag on the next move instead of following the pointer", () => {
+    const container = new MockElement("div");
+    container.className = "container bottom-right";
+    const header = new MockElement("div");
+    header.className = "header";
+    container.appendChild(header);
+    const cleanup = makeCornerDraggable(container as unknown as HTMLElement, async () => {});
+
+    const down = Object.assign(new Event("mousedown"), { button: 0, clientX: 600, clientY: 500 });
+    Object.defineProperty(down, "target", { value: header });
+    EventTarget.prototype.dispatchEvent.call(container, down);
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove", { cancelable: true }), { buttons: 1, clientX: 100, clientY: 100 }));
+
+    // mouseup never arrives; the next move reports no buttons held
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove", { cancelable: true }), { buttons: 0, clientX: 300, clientY: 300 }));
+    expect(container.classList.contains("dragging")).toBe(false);
+    expect(container.classList.contains("snapping")).toBe(true);
+    expect(mockDoc.listenerTypes()).toEqual([]);
+
+    cleanup();
   });
 });
 
@@ -857,19 +918,19 @@ describe("CSS and interaction behavior invariants", () => {
     expect(mouseupRecord).toBeDefined();
     expect(mouseupRecord?.options).toBe(true);
 
-    mockDoc.dispatchEvent(new Event("mouseup"));
+    mockDoc.dispatchEvent(Object.assign(new Event("mouseup"), { button: 0 }));
     expect(mockDoc.listenerTypes()).toEqual([]);
 
     // Touch drag-end listeners also use capture phase
     const touchStart = Object.assign(new Event("touchstart", { bubbles: true }), {
-      touches: [{ clientX: 950, clientY: 620 }],
+      touches: [{ identifier: 1, clientX: 950, clientY: 620 }],
     });
     Object.defineProperty(touchStart, "target", { value: header });
     EventTarget.prototype.dispatchEvent.call(container, touchStart);
 
     expect(mockDoc.activeListeners.find((l) => l.type === "touchend")?.options).toBe(true);
     expect(mockDoc.activeListeners.find((l) => l.type === "touchcancel")?.options).toBe(true);
-    mockDoc.dispatchEvent(new Event("touchcancel"));
+    mockDoc.dispatchEvent(Object.assign(new Event("touchcancel"), { changedTouches: [{ identifier: 1 }] }));
     expect(mockDoc.listenerTypes()).toEqual([]);
 
     cleanup();
@@ -898,8 +959,8 @@ describe("CSS and interaction behavior invariants", () => {
     });
     Object.defineProperty(down1, "target", { value: header });
     EventTarget.prototype.dispatchEvent.call(container, down1);
-    mockDoc.dispatchEvent(Object.assign(new Event("mousemove"), { clientX: 970, clientY: 630 }));
-    mockDoc.dispatchEvent(new Event("mouseup"));
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove"), { buttons: 1, clientX: 970, clientY: 630 }));
+    mockDoc.dispatchEvent(Object.assign(new Event("mouseup"), { button: 0 }));
     expect(savedPositions).toEqual(["bottom-right"]);
 
     // Mid-snap, panel's center is now above viewport midpoint (e.g. tall panel), grab & release without moving
@@ -911,7 +972,7 @@ describe("CSS and interaction behavior invariants", () => {
     });
     Object.defineProperty(down2, "target", { value: header });
     EventTarget.prototype.dispatchEvent.call(container, down2);
-    mockDoc.dispatchEvent(new Event("mouseup"));
+    mockDoc.dispatchEvent(Object.assign(new Event("mouseup"), { button: 0 }));
 
     expect(savedPositions).toEqual(["bottom-right", "top-right"]);
     cleanup();

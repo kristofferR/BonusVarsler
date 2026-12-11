@@ -101,18 +101,17 @@ import { SERVICES_FALLBACK } from "../config/services.js";
       }
 
       // Count 2+: Auto-enable all services and complete setup only after confirming persistence
-      const previousServices = [...result.settings.getEnabledServices()];
       const allServices = Object.values(result.feedManager.getServices())
         .filter((s) => !s.comingSoon)
         .map((s) => s.id);
       await result.settings.setEnabledServices(allServices);
       const storedServices = await storage.get<unknown>(STORAGE_KEYS.enabledServices, null);
       const expectedSorted = [...new Set(allServices)].sort((a, b) => a.localeCompare(b));
-      const persistedSorted = Array.isArray(storedServices)
-        ? [...new Set(storedServices.filter((id): id is string => typeof id === "string"))].sort(
-            (a, b) => a.localeCompare(b)
-          )
+      const persisted = Array.isArray(storedServices)
+        ? storedServices.filter((id): id is string => typeof id === "string")
         : null;
+      const persistedSorted =
+        persisted !== null ? [...new Set(persisted)].sort((a, b) => a.localeCompare(b)) : null;
       const servicesPersisted =
         persistedSorted !== null &&
         persistedSorted.length === expectedSorted.length &&
@@ -120,8 +119,9 @@ import { SERVICES_FALLBACK } from "../config/services.js";
       if (servicesPersisted) {
         await result.settings.setSetupComplete(true);
       } else {
-        // Silent GM write failure: keep previous selection and leave setup retryable
-        await result.settings.setEnabledServices(previousServices);
+        // Silent GM write failure (or another tab saved its own selection meanwhile): adopt
+        // what storage holds without writing, and leave setup retryable.
+        result.settings.cacheEnabledServices(persisted);
       }
       // Continue to show notification
     }

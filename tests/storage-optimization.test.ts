@@ -1567,6 +1567,79 @@ describe("options.js storage keys & batching hygiene", () => {
     resetStats();
   });
 
+  test("late 304 whose commit errors keeps the captured feed only while its generation still matches", async () => {
+    const feed = (name: string): FeedData => ({
+      services: { trumf: { id: "trumf", name: "Trumf" } },
+      merchants: {
+        "komplett.no": {
+          hostName: "komplett.no",
+          name,
+          offers: [{ serviceId: "trumf", urlName: "komplett", cashbackDescription: "1%" }],
+        },
+      },
+    });
+
+    async function run(clearDuringCommit: boolean) {
+      const { adapter, store } = createInstrumentedStorage();
+      const seed = new FeedManager(adapter, {
+        async fetchJSON<T>() {
+          return null as T | null;
+        },
+        async fetchFeed<T>() {
+          return feed("Cached") as T;
+        },
+        async fetchFeedConditional<T>() {
+          return { notModified: false, feed: feed("Cached") as T, etag: '"v1"' };
+        },
+        async checkUrlBlocked() {
+          return false;
+        },
+      });
+      await seed.getFeedForHost("komplett.no");
+      store.set(STORAGE_KEYS.feedTime, Date.now() - 49 * 60 * 60 * 1000);
+
+      // Commit fails with an unknown outcome; optionally a clear advanced the generation first
+      const failingAdapter: StorageAdapter = {
+        ...adapter,
+        async commitFeedCache() {
+          if (clearDuringCommit) {
+            await seed.clearCache();
+          }
+          throw new Error("commit outcome unknown");
+        },
+      };
+      const etags: Array<string | undefined> = [];
+      const mgr = new FeedManager(failingAdapter, {
+        async fetchJSON<T>() {
+          return null as T | null;
+        },
+        async fetchFeed<T>() {
+          return feed("Fresh") as T;
+        },
+        async fetchFeedConditional<T>(_url: string, etag?: string) {
+          etags.push(etag);
+          return etag
+            ? { notModified: true as const, etag }
+            : { notModified: false as const, feed: feed("Fresh") as T, etag: null, fromFallback: true };
+        },
+        async checkUrlBlocked() {
+          return false;
+        },
+      });
+      return { result: await mgr.getFeedForHost("komplett.no"), etags };
+    }
+
+    // Generation unchanged: a failed timestamp write still reuses the valid captured feed
+    const unchanged = await run(false);
+    expect(unchanged.etags).toEqual(['"v1"']);
+    expect(unchanged.result?.merchants["komplett.no"]?.name).toBe("Cached");
+
+    // Generation advanced by a clear: never return the invalidated feed; retry without ETag
+    const cleared = await run(true);
+    expect(cleared.etags).toEqual(['"v1"', undefined]);
+    expect(cleared.result?.merchants["komplett.no"]?.name).toBe("Fresh");
+  });
+
   test("migration re-checks stored version before clearing another tab's feed and writes version last on GM", async () => {
     const { adapter, store, stats, resetStats } = createInstrumentedStorage({
       [STORAGE_KEYS.version]: CURRENT_VERSION,
@@ -1646,6 +1719,17 @@ describe("options.js storage keys & batching hygiene", () => {
 
     try {
       const gm = new GMStorage();
+
+      // A failed generation read propagates before anything is deleted (no reset to 0)
+      const realGetValue = (globalThis as { GM: { getValue: unknown } }).GM.getValue;
+      (globalThis as { GM: { getValue: unknown } }).GM.getValue = async () => {
+        throw new Error("GM getValue failed");
+      };
+      await expect(gm.clearFeedCache()).rejects.toThrow("GM getValue failed");
+      expect(gmMap.has(STORAGE_KEYS.feedData)).toBe(true);
+      expect(gmMap.get(STORAGE_KEYS.feedGeneration)).toBe(2);
+      (globalThis as { GM: { getValue: unknown } }).GM.getValue = realGetValue;
+
       await expect(gm.clearFeedCache()).rejects.toThrow("GM deleteValue failed");
       expect(gmMap.get(STORAGE_KEYS.feedGeneration)).toBe(2);
 
@@ -1682,6 +1766,27 @@ describe("options.js storage keys & batching hygiene", () => {
     };
     await expect(storageSetMany(splitAdapter, { failKey: 1, slowKey: 2 })).rejects.toThrow(
       "split write failed"
+    );
+    expect(slowWriteSettled).toBe(true);
+
+    // ...including when the adapter throws synchronously after an earlier write started
+    slowWriteSettled = false;
+    const syncThrowAdapter: StorageAdapter = {
+      ...splitAdapter,
+      set(key: string) {
+        if (key === "failKey") {
+          throw new Error("sync write failed");
+        }
+        return new Promise<void>((r) =>
+          setTimeout(() => {
+            slowWriteSettled = true;
+            r();
+          }, 15)
+        );
+      },
+    };
+    await expect(storageSetMany(syncThrowAdapter, { slowKey: 2, failKey: 1 })).rejects.toThrow(
+      "sync write failed"
     );
     expect(slowWriteSettled).toBe(true);
   });

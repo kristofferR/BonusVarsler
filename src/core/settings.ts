@@ -410,6 +410,14 @@ export class Settings {
     await this.storage.set(STORAGE_KEYS.enabledServices, updated);
   }
 
+  /**
+   * Update the in-memory selection without writing storage (e.g. to adopt a selection another
+   * tab persisted, or roll back after a failed write without clobbering that tab's save).
+   */
+  cacheEnabledServices(services: string[] | null): void {
+    this.cache.enabledServices = services;
+  }
+
   async setEnabledServices(services: string[]): Promise<void> {
     this.cache.enabledServices = services;
     await this.storage.set(STORAGE_KEYS.enabledServices, services);

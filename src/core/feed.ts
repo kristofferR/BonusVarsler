@@ -440,6 +440,23 @@ export class FeedManager {
             outcome = "error";
           }
 
+          if (outcome === "error") {
+            // The commit outcome is unknown (e.g. a clear raced it). Keep the captured feed only
+            // if the persisted generation is readable and still matches; otherwise treat it as a
+            // conflict. ExtensionStorage/GMStorage reads swallow failures as "absent", so require
+            // a present value: any feed cached with an ETag was committed with a generation.
+            const genValues = await storageGetMany(this.storage, [STORAGE_KEYS.feedGeneration]);
+            const persistedGen = genValues[STORAGE_KEYS.feedGeneration];
+            if (persistedGen === undefined || persistedGen === null) {
+              outcome = "conflict";
+            } else {
+              conflictGeneration = normalizeFeedGeneration(persistedGen);
+              if (conflictGeneration !== capturedGeneration) {
+                outcome = "conflict";
+              }
+            }
+          }
+
           if (outcome !== "committed") {
             const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
             if (newer) {
@@ -455,6 +472,11 @@ export class FeedManager {
               );
               if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                 if (retry.fromFallback) {
+                  // Another tab may have committed a fresh feed while the retry ran
+                  const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+                  if (fresher) {
+                    return fresher;
+                  }
                   this.updateServicesFromFeed(retry.feed);
                   return retry.feed;
                 }

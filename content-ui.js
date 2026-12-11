@@ -30,7 +30,7 @@ async function storageSetMany(storage, items) {
     return;
   }
   const settled2 = await Promise.allSettled(
-    entries.map(([key, value]) => storage.set(key, value))
+    entries.map(async ([key, value]) => storage.set(key, value))
   );
   const firstRejected = settled2.find((r) => r.status === "rejected");
   if (firstRejected && firstRejected.status === "rejected") {
@@ -868,6 +868,13 @@ var Settings = class {
     this.cache.enabledServices = updated;
     await this.storage.set(STORAGE_KEYS.enabledServices, updated);
   }
+  /**
+   * Update the in-memory selection without writing storage (e.g. to adopt a selection another
+   * tab persisted, or roll back after a failed write without clobbering that tab's save).
+   */
+  cacheEnabledServices(services) {
+    this.cache.enabledServices = services;
+  }
   async setEnabledServices(services) {
     this.cache.enabledServices = services;
     await this.storage.set(STORAGE_KEYS.enabledServices, services);
@@ -1373,6 +1380,18 @@ var FeedManager = class {
           } catch {
             outcome = "error";
           }
+          if (outcome === "error") {
+            const genValues = await storageGetMany(this.storage, [STORAGE_KEYS.feedGeneration]);
+            const persistedGen = genValues[STORAGE_KEYS.feedGeneration];
+            if (persistedGen === void 0 || persistedGen === null) {
+              outcome = "conflict";
+            } else {
+              conflictGeneration = normalizeFeedGeneration(persistedGen);
+              if (conflictGeneration !== capturedGeneration) {
+                outcome = "conflict";
+              }
+            }
+          }
           if (outcome !== "committed") {
             const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
             if (newer) {
@@ -1386,6 +1405,10 @@ var FeedManager = class {
               );
               if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                 if (retry.fromFallback) {
+                  const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+                  if (fresher) {
+                    return fresher;
+                  }
                   this.updateServicesFromFeed(retry.feed);
                   return retry.feed;
                 }
@@ -2078,6 +2101,7 @@ function makeCornerDraggable(container, onPositionChange) {
   let startY = 0;
   let startLeft = 0;
   let startTop = 0;
+  let touchId = null;
   function getContainerRect() {
     return container.getBoundingClientRect();
   }
@@ -2109,6 +2133,7 @@ function makeCornerDraggable(container, onPositionChange) {
     document.removeEventListener("touchcancel", onDragEnd, true);
   }
   function onDragStart(e) {
+    if (isDragging) return;
     hasMoved = false;
     const isTouch = e.type === "touchstart";
     if (!isTouch && e.button !== 0) {
@@ -2127,6 +2152,7 @@ function makeCornerDraggable(container, onPositionChange) {
       if (!touch) {
         return;
       }
+      touchId = touch.identifier;
       startX = touch.clientX;
       startY = touch.clientY;
     } else {
@@ -2154,6 +2180,10 @@ function makeCornerDraggable(container, onPositionChange) {
   }
   function onDragMove(e) {
     if (!isDragging) return;
+    if (e.type === "mousemove" && (e.buttons & 1) === 0) {
+      finishDrag();
+      return;
+    }
     let clientX;
     let clientY;
     if (e.type === "touchmove") {
@@ -2185,9 +2215,18 @@ function makeCornerDraggable(container, onPositionChange) {
     e.preventDefault();
     container.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
   }
-  function onDragEnd() {
+  function onDragEnd(e) {
     if (!isDragging) return;
+    if (e.type === "mouseup") {
+      if (e.button !== 0) return;
+    } else if (touchId !== null && !Array.from(e.changedTouches).some((t) => t.identifier === touchId)) {
+      return;
+    }
+    finishDrag();
+  }
+  function finishDrag() {
     isDragging = false;
+    touchId = null;
     detachDocumentListeners();
     const shouldSnap = hasMoved || wasMidSnap;
     const didMove = hasMoved;
@@ -2245,6 +2284,7 @@ function makeCornerDraggable(container, onPositionChange) {
   container.addEventListener("touchstart", onDragStart, { passive: true });
   return function cleanup() {
     isDragging = false;
+    touchId = null;
     wasMidSnap = false;
     pendingSnapPosition = null;
     clearSnapTimer();
