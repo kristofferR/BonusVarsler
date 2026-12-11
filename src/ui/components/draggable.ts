@@ -30,6 +30,7 @@ export function makeCornerDraggable(
   let startLeft = 0;
   let startTop = 0;
   let touchId: number | null = null;
+  let activeIsTouch = false;
 
   function getContainerRect(): DOMRect {
     return container.getBoundingClientRect();
@@ -66,13 +67,21 @@ export function makeCornerDraggable(
   }
 
   function onDragStart(e: MouseEvent | TouchEvent): void {
-    // A second button or finger must not reset or restart the drag already in progress
-    if (isDragging) return;
+    const isTouch = e.type === "touchstart";
+    if (isDragging) {
+      // A second button or finger must not reset or restart the drag in progress. But a new
+      // left press during a mouse drag, or a lone finger during a touch drag, means the
+      // earlier release was missed: finish that drag first.
+      const releaseWasMissed = isTouch
+        ? activeIsTouch && (e as TouchEvent).touches.length === 1
+        : !activeIsTouch && (e as MouseEvent).button === 0;
+      if (!releaseWasMissed) return;
+      finishDrag();
+    }
 
     // Clear any stale drag-click suppression from a previous drag whose mouseup landed outside container
     hasMoved = false;
 
-    const isTouch = e.type === "touchstart";
     if (!isTouch && (e as MouseEvent).button !== 0) {
       return;
     }
@@ -91,7 +100,8 @@ export function makeCornerDraggable(
     }
 
     if (isTouch) {
-      const touch = (e as TouchEvent).touches[0];
+      // The contact that just landed, not touches[0] (another finger may already be down)
+      const touch = (e as TouchEvent).changedTouches[0];
       if (!touch) {
         return;
       }
@@ -126,6 +136,7 @@ export function makeCornerDraggable(
     }
 
     isDragging = true;
+    activeIsTouch = isTouch;
     attachDocumentListeners(isTouch);
   }
 
@@ -143,7 +154,7 @@ export function makeCornerDraggable(
     let clientY: number;
 
     if (e.type === "touchmove") {
-      const touch = (e as TouchEvent).touches[0];
+      const touch = Array.from((e as TouchEvent).touches).find((t) => t.identifier === touchId);
       if (touch) {
         clientX = touch.clientX;
         clientY = touch.clientY;

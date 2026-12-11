@@ -1517,15 +1517,12 @@ ${hostList.join("\n")}
                 );
                 if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                   if (retry.fromFallback) {
-                    return this.useFallbackFeed(
-                      currentHost,
-                      retry.feed,
-                      null,
-                      conflictGeneration,
-                      isAtomic,
-                      bucketKeys,
-                      dataKeys
-                    );
+                    const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+                    if (fresher) {
+                      return fresher;
+                    }
+                    this.updateServicesFromFeed(retry.feed);
+                    return retry.feed;
                   }
                   return this.storeAndSliceFeed(
                     currentHost,
@@ -2270,6 +2267,7 @@ ${hostList.join("\n")}
     let startLeft = 0;
     let startTop = 0;
     let touchId = null;
+    let activeIsTouch = false;
     function getContainerRect() {
       return container.getBoundingClientRect();
     }
@@ -2301,9 +2299,13 @@ ${hostList.join("\n")}
       document.removeEventListener("touchcancel", onDragEnd, true);
     }
     function onDragStart(e) {
-      if (isDragging) return;
-      hasMoved = false;
       const isTouch = e.type === "touchstart";
+      if (isDragging) {
+        const releaseWasMissed = isTouch ? activeIsTouch && e.touches.length === 1 : !activeIsTouch && e.button === 0;
+        if (!releaseWasMissed) return;
+        finishDrag();
+      }
+      hasMoved = false;
       if (!isTouch && e.button !== 0) {
         return;
       }
@@ -2316,7 +2318,7 @@ ${hostList.join("\n")}
         return;
       }
       if (isTouch) {
-        const touch = e.touches[0];
+        const touch = e.changedTouches[0];
         if (!touch) {
           return;
         }
@@ -2344,6 +2346,7 @@ ${hostList.join("\n")}
         wasMidSnap = false;
       }
       isDragging = true;
+      activeIsTouch = isTouch;
       attachDocumentListeners(isTouch);
     }
     function onDragMove(e) {
@@ -2355,7 +2358,7 @@ ${hostList.join("\n")}
       let clientX;
       let clientY;
       if (e.type === "touchmove") {
-        const touch = e.touches[0];
+        const touch = Array.from(e.touches).find((t) => t.identifier === touchId);
         if (touch) {
           clientX = touch.clientX;
           clientY = touch.clientY;
@@ -3888,6 +3891,7 @@ ${hostList.join("\n")}
           });
           return;
         }
+        const loadedServices = [...result.settings.getEnabledServices()];
         const allServices = Object.values(result.feedManager.getServices()).filter((s) => !s.comingSoon).map((s) => s.id);
         await result.settings.setEnabledServices(allServices);
         const storedServices = await storage.get(STORAGE_KEYS.enabledServices, null);
@@ -3898,7 +3902,7 @@ ${hostList.join("\n")}
         if (servicesPersisted) {
           await result.settings.setSetupComplete(true);
         } else {
-          result.settings.cacheEnabledServices(persisted);
+          result.settings.cacheEnabledServices(persisted ?? loadedServices);
         }
       }
     }

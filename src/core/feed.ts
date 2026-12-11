@@ -472,15 +472,14 @@ export class FeedManager {
               );
               if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                 if (retry.fromFallback) {
-                  return this.useFallbackFeed(
-                    currentHost,
-                    retry.feed,
-                    null,
-                    conflictGeneration,
-                    isAtomic,
-                    bucketKeys,
-                    dataKeys
-                  );
+                  // Display-only: the conflict may come from a newer remote feed that the read
+                  // above failed to see, and caching the packaged copy would replace it.
+                  const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+                  if (fresher) {
+                    return fresher;
+                  }
+                  this.updateServicesFromFeed(retry.feed);
+                  return retry.feed;
                 }
                 return this.storeAndSliceFeed(
                   currentHost,

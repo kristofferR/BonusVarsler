@@ -101,6 +101,7 @@ import { SERVICES_FALLBACK } from "../config/services.js";
       }
 
       // Count 2+: Auto-enable all services and complete setup only after confirming persistence
+      const loadedServices = [...result.settings.getEnabledServices()];
       const allServices = Object.values(result.feedManager.getServices())
         .filter((s) => !s.comingSoon)
         .map((s) => s.id);
@@ -120,8 +121,9 @@ import { SERVICES_FALLBACK } from "../config/services.js";
         await result.settings.setSetupComplete(true);
       } else {
         // Silent GM write failure (or another tab saved its own selection meanwhile): adopt
-        // what storage holds without writing, and leave setup retryable.
-        result.settings.cacheEnabledServices(persisted);
+        // what storage holds without writing (or keep the loaded selection if the read-back
+        // failed too), and leave setup retryable.
+        result.settings.cacheEnabledServices(persisted ?? loadedServices);
       }
       // Continue to show notification
     }

@@ -1407,15 +1407,12 @@ var FeedManager = class {
               );
               if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                 if (retry.fromFallback) {
-                  return this.useFallbackFeed(
-                    currentHost,
-                    retry.feed,
-                    null,
-                    conflictGeneration,
-                    isAtomic,
-                    bucketKeys,
-                    dataKeys
-                  );
+                  const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+                  if (fresher) {
+                    return fresher;
+                  }
+                  this.updateServicesFromFeed(retry.feed);
+                  return retry.feed;
                 }
                 return this.storeAndSliceFeed(
                   currentHost,
@@ -2160,6 +2157,7 @@ function makeCornerDraggable(container, onPositionChange) {
   let startLeft = 0;
   let startTop = 0;
   let touchId = null;
+  let activeIsTouch = false;
   function getContainerRect() {
     return container.getBoundingClientRect();
   }
@@ -2191,9 +2189,13 @@ function makeCornerDraggable(container, onPositionChange) {
     document.removeEventListener("touchcancel", onDragEnd, true);
   }
   function onDragStart(e) {
-    if (isDragging) return;
-    hasMoved = false;
     const isTouch = e.type === "touchstart";
+    if (isDragging) {
+      const releaseWasMissed = isTouch ? activeIsTouch && e.touches.length === 1 : !activeIsTouch && e.button === 0;
+      if (!releaseWasMissed) return;
+      finishDrag();
+    }
+    hasMoved = false;
     if (!isTouch && e.button !== 0) {
       return;
     }
@@ -2206,7 +2208,7 @@ function makeCornerDraggable(container, onPositionChange) {
       return;
     }
     if (isTouch) {
-      const touch = e.touches[0];
+      const touch = e.changedTouches[0];
       if (!touch) {
         return;
       }
@@ -2234,6 +2236,7 @@ function makeCornerDraggable(container, onPositionChange) {
       wasMidSnap = false;
     }
     isDragging = true;
+    activeIsTouch = isTouch;
     attachDocumentListeners(isTouch);
   }
   function onDragMove(e) {
@@ -2245,7 +2248,7 @@ function makeCornerDraggable(container, onPositionChange) {
     let clientX;
     let clientY;
     if (e.type === "touchmove") {
-      const touch = e.touches[0];
+      const touch = Array.from(e.touches).find((t) => t.identifier === touchId);
       if (touch) {
         clientX = touch.clientX;
         clientY = touch.clientY;

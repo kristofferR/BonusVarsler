@@ -541,6 +541,7 @@ describe("makeCornerDraggable optimizations", () => {
 
     const touchStart = Object.assign(new Event("touchstart", { bubbles: true }), {
       touches: [{ identifier: 1, clientX: 600, clientY: 500 }],
+      changedTouches: [{ identifier: 1, clientX: 600, clientY: 500 }],
     });
     container.dispatchEvent(touchStart);
 
@@ -615,6 +616,76 @@ describe("makeCornerDraggable optimizations", () => {
     expect(container.classList.contains("dragging")).toBe(false);
     expect(container.classList.contains("snapping")).toBe(true);
     expect(saved).toEqual(["top-left"]);
+
+    cleanup();
+  });
+
+  test("a new left press after a missed release re-anchors instead of jumping", () => {
+    const container = new MockElement("div");
+    container.className = "container bottom-right";
+    const header = new MockElement("div");
+    header.className = "header";
+    container.appendChild(header);
+    const cleanup = makeCornerDraggable(container as unknown as HTMLElement, async () => {});
+
+    const press = (x: number, y: number) => {
+      const down = Object.assign(new Event("mousedown"), { button: 0, clientX: x, clientY: y });
+      Object.defineProperty(down, "target", { value: header });
+      EventTarget.prototype.dispatchEvent.call(container, down);
+    };
+    press(600, 500);
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove", { cancelable: true }), { buttons: 1, clientX: 100, clientY: 100 }));
+
+    // mouseup was missed; a fresh press starts a new drag anchored at the new point
+    press(300, 300);
+    mockDoc.dispatchEvent(Object.assign(new Event("mousemove", { cancelable: true }), { buttons: 1, clientX: 320, clientY: 310 }));
+    expect(container.style.transform).toBe("translate3d(20px, 10px, 0)");
+
+    cleanup();
+  });
+
+  test("touch drag follows the contact that started it, not touches[0]", () => {
+    const container = new MockElement("div");
+    container.className = "container minimized bottom-right";
+    const cleanup = makeCornerDraggable(container as unknown as HTMLElement, async () => {});
+
+    // Finger A (id 1) already rests elsewhere; finger B (id 2) starts the drag
+    const fingerA = { identifier: 1, clientX: 10, clientY: 10 };
+    const start = Object.assign(new Event("touchstart", { bubbles: true }), {
+      touches: [fingerA, { identifier: 2, clientX: 600, clientY: 500 }],
+      changedTouches: [{ identifier: 2, clientX: 600, clientY: 500 }],
+    });
+    container.dispatchEvent(start);
+
+    mockDoc.dispatchEvent(
+      Object.assign(new Event("touchmove", { cancelable: true }), {
+        touches: [fingerA, { identifier: 2, clientX: 620, clientY: 510 }],
+      })
+    );
+    expect(container.style.transform).toBe("translate3d(20px, 10px, 0)");
+
+    // Lifting B ends the drag even though A is still down
+    mockDoc.dispatchEvent(
+      Object.assign(new Event("touchend"), { changedTouches: [{ identifier: 2 }] })
+    );
+    expect(mockDoc.listenerTypes()).toEqual([]);
+
+    // A missed touchend: a later lone finger replaces the stale drag instead of being ignored
+    const lone = (id: number, x: number, y: number) =>
+      container.dispatchEvent(
+        Object.assign(new Event("touchstart", { bubbles: true }), {
+          touches: [{ identifier: id, clientX: x, clientY: y }],
+          changedTouches: [{ identifier: id, clientX: x, clientY: y }],
+        })
+      );
+    lone(3, 600, 500);
+    lone(4, 300, 300);
+    mockDoc.dispatchEvent(
+      Object.assign(new Event("touchmove", { cancelable: true }), {
+        touches: [{ identifier: 4, clientX: 330, clientY: 300 }],
+      })
+    );
+    expect(container.style.transform).toBe("translate3d(30px, 0px, 0)");
 
     cleanup();
   });
@@ -924,6 +995,7 @@ describe("CSS and interaction behavior invariants", () => {
     // Touch drag-end listeners also use capture phase
     const touchStart = Object.assign(new Event("touchstart", { bubbles: true }), {
       touches: [{ identifier: 1, clientX: 950, clientY: 620 }],
+      changedTouches: [{ identifier: 1, clientX: 950, clientY: 620 }],
     });
     Object.defineProperty(touchStart, "target", { value: header });
     EventTarget.prototype.dispatchEvent.call(container, touchStart);

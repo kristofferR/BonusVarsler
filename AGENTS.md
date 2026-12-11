@@ -64,7 +64,7 @@ src/
 ### Output Files (bundled from TypeScript)
 
 - `content.js` - Lightweight extension content script that decides whether the page needs UI (bundled from `src/platform/extension.ts`)
-- `content-ui.js` - UI chunk that `content.js` loads with `import()` only on matched pages (bundled from `src/platform/extension-ui.ts`; listed in `web_accessible_resources`)
+- `content-ui.js` - UI chunk that `content.js` loads with `import()` only on pages that pass the gate (possible merchant matches, cashback portals, unfinished first-run setup) (bundled from `src/platform/extension-ui.ts`; listed in `web_accessible_resources`)
 - `BonusVarsler.user.js` - Userscript (bundled from `src/platform/userscript.ts`)
 - `Trumf-Bonusvarsler-Lite.user.js` - Legacy userscript copy
 
@@ -125,7 +125,7 @@ Defined in `src/config/constants.ts`:
 - `BonusVarsler_FeedTime_v1` / `_FeedEtag_v1` - Feed cache timestamp and HTTP validator
 - `BonusVarsler_Services_v1` / `_FeedBucket_0`…`_31` / `_HostBloom_v1` - Sharded feed cache (extension): services, 32 merchant buckets, Bloom filter for the page gate
 - `BonusVarsler_FeedData_v1` / `_HostIndex_v1` - Monolithic feed cache (userscript, and legacy fallback)
-- `BonusVarsler_FeedGen_v1` - Feed cache generation; every commit/clear advances it so a late write can't revive a cleared cache
+- `BonusVarsler_FeedGen_v1` - Feed cache generation. In the extension, every commit/clear goes through the background worker and advances it, so a late write can't revive a cleared cache. The userscript has no cross-tab serialization and never reads it
 - `BonusVarsler_HiddenSites` - Array of hidden hostnames
 - `BonusVarsler_Theme` - "light", "dark", or "system"
 - `BonusVarsler_StartMinimized` - Boolean
