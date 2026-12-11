@@ -4,7 +4,7 @@
  */
 
 import type { StorageAdapter, SessionStorageAdapter } from "./storage/types.js";
-import { storageGetMany, supportsAtomicBatch } from "./storage/types.js";
+import { isShardedStorage, storageGetMany } from "./storage/types.js";
 import type { FetchAdapter } from "./network/types.js";
 import type { I18nAdapter } from "./i18n/types.js";
 import {
@@ -72,9 +72,8 @@ export async function initialize(
   const { storage, fetcher, i18n } = adapters;
 
   const settings = new Settings(storage, currentHost);
-  const useShardedCache = supportsAtomicBatch(storage);
-  const canPreloadShardedFeed = useShardedCache && typeof storage.getMany === "function";
-  const candidateBucketKeys = canPreloadShardedFeed
+  const useShardedCache = isShardedStorage(storage);
+  const candidateBucketKeys = useShardedCache
     ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES)
     : [];
   let preloaded: Record<string, unknown> | undefined;
@@ -95,11 +94,9 @@ export async function initialize(
         }
       }
       if (hostMightMatch) {
-        const feedKeys = canPreloadShardedFeed
+        const feedKeys = useShardedCache
           ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys]
-          : useShardedCache
-            ? []
-            : [STORAGE_KEYS.feedTime];
+          : [STORAGE_KEYS.feedTime];
         for (const key of feedKeys) {
           if (!(key in prefetched)) {
             keysToFetch.push(key);
@@ -117,7 +114,7 @@ export async function initialize(
   } else {
     // No gate prefetch (e.g., cashback portal page or direct caller): batch everything in 1 IPC
     const base = prefetched ?? {};
-    const desiredKeys = canPreloadShardedFeed
+    const desiredKeys = useShardedCache
       ? [
           STORAGE_KEYS.version,
           ...SETTINGS_STORAGE_KEYS,
@@ -126,14 +123,7 @@ export async function initialize(
           STORAGE_KEYS.feedServices,
           ...candidateBucketKeys,
         ]
-      : useShardedCache
-        ? [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostBloom]
-        : [
-            STORAGE_KEYS.version,
-            ...SETTINGS_STORAGE_KEYS,
-            STORAGE_KEYS.hostIndex,
-            STORAGE_KEYS.feedTime,
-          ];
+      : [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostIndex, STORAGE_KEYS.feedTime];
     const keysToFetch = desiredKeys.filter((key) => !(key in base));
     const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
     const combined: Record<string, unknown> = { ...base };

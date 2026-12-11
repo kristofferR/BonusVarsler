@@ -12,23 +12,26 @@ const SETTLED = {
   [STORAGE_KEYS.hostIndex]: ["www.hotels.com", "komplett.no"],
 };
 
-// State of a set-up install with the compact Bloom filter + newline-delimited host index
+// State of a set-up extension install with the sharded cache's Bloom filter
 const SETTLED_BLOOM = {
   [STORAGE_KEYS.version]: CURRENT_VERSION,
   [STORAGE_KEYS.setupComplete]: true,
   [STORAGE_KEYS.hostBloom]: buildHostBloom(["www.hotels.com", "komplett.no"]),
-  [STORAGE_KEYS.hostIndex]: serializeHostIndex(["www.hotels.com", "komplett.no"]),
 };
 
-function storageWith(values: Record<string, unknown>, atomicBatch = false): StorageAdapter {
+function storageWith(values: Record<string, unknown>, sharded = false): StorageAdapter {
   const base: StorageAdapter = {
     get: async <T>(key: string, defaultValue: T) =>
       key in values ? (values[key] as T) : defaultValue,
     set: async () => {},
     remove: async () => {},
+    clearFeedCache: async () => {},
   };
-  if (atomicBatch) {
+  if (sharded) {
+    base.getMany = async (keys) =>
+      Object.fromEntries(keys.filter((key) => key in values).map((key) => [key, values[key]]));
     base.setMany = async () => {};
+    base.commitFeedCache = async () => ({ committed: true, generation: 1 });
   }
   return base;
 }

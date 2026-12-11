@@ -25,10 +25,9 @@ export interface FetchAdapter {
    * Fetch feed data (with fallback support)
    * @param primaryUrl - Primary URL to try first
    * @param fallbackUrl - Fallback URL if primary fails
-   * @param generation - Optional cache generation to scope in-flight deduplication
    * @returns Feed data or null
    */
-  fetchFeed<T>(primaryUrl: string, fallbackUrl?: string, generation?: number): Promise<T | null>;
+  fetchFeed<T>(primaryUrl: string, fallbackUrl?: string): Promise<T | null>;
 
   /**
    * Conditionally fetch feed data using an ETag (HTTP 304 support).
