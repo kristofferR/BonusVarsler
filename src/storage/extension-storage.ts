@@ -56,7 +56,7 @@ export class ExtensionStorage implements StorageAdapter {
   }
 
   async commitFeedCache(
-    expectedGeneration: number | null,
+    expectedGeneration: number,
     items: Record<string, unknown>,
     removeKeys?: string[]
   ): Promise<FeedCacheCommitResult> {
@@ -76,15 +76,14 @@ export class ExtensionStorage implements StorageAdapter {
     };
   }
 
-  async clearFeedCache(): Promise<number> {
+  async clearFeedCache(): Promise<void> {
     const response = (await getBrowserAPI().runtime.sendMessage({
       type: "clearFeedCache",
-    })) as { cleared?: boolean; generation?: number; error?: string } | null;
+    })) as { cleared?: boolean; error?: string } | null;
 
     if (!response?.cleared) {
       throw new Error(response?.error || "Feed cache clear failed");
     }
-    return typeof response.generation === "number" ? response.generation : 0;
   }
 }
 

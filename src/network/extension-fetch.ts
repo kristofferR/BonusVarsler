@@ -33,18 +33,10 @@ export class ExtensionFetch implements FetchAdapter {
 
   // URL params are intentionally unused here because the background script manages
   // feed URLs and handles CORS/fallback logic internally via its own configuration.
-  async fetchFeed<T>(
-    _primaryUrl: string,
-    _fallbackUrl?: string,
-    generation?: number
-  ): Promise<T | null> {
+  async fetchFeed<T>(_primaryUrl: string, _fallbackUrl?: string): Promise<T | null> {
     try {
       // Request feed from background script (handles CORS and fallback)
-      const message: Record<string, unknown> = { type: "fetchFeed" };
-      if (typeof generation === "number") {
-        message.generation = generation;
-      }
-      const response = (await getBrowserAPI().runtime.sendMessage(message)) as {
+      const response = (await getBrowserAPI().runtime.sendMessage({ type: "fetchFeed" })) as {
         feed?: T;
       } | null;
       return response?.feed || null;

@@ -22,112 +22,6 @@
 // ==/UserScript==
 
 (() => {
-  // src/storage/types.ts
-  function supportsAtomicBatch(storage) {
-    return typeof storage.setMany === "function";
-  }
-  async function storageGetMany(storage, keys) {
-    if (keys.length === 0) {
-      return {};
-    }
-    if (typeof storage.getMany === "function") {
-      return await storage.getMany(keys);
-    }
-    const entries = await Promise.all(
-      keys.map(async (key) => [key, await storage.get(key, void 0)])
-    );
-    const result = {};
-    for (const [key, value] of entries) {
-      if (value !== void 0) {
-        result[key] = value;
-      }
-    }
-    return result;
-  }
-  async function storageSetMany(storage, items) {
-    const entries = Object.entries(items);
-    if (entries.length === 0) {
-      return;
-    }
-    if (typeof storage.setMany === "function") {
-      await storage.setMany(items);
-      return;
-    }
-    const settled2 = await Promise.allSettled(
-      entries.map(async ([key, value]) => storage.set(key, value))
-    );
-    const firstRejected = settled2.find((r) => r.status === "rejected");
-    if (firstRejected && firstRejected.status === "rejected") {
-      throw firstRejected.reason;
-    }
-  }
-  var adapterFeedQueues = /* @__PURE__ */ new WeakMap();
-  function enqueueAdapterFeedOp(storage, op) {
-    const prev = adapterFeedQueues.get(storage) ?? Promise.resolve();
-    const next = prev.then(op, op);
-    adapterFeedQueues.set(
-      storage,
-      next.catch(() => {
-      })
-    );
-    return next;
-  }
-  function normalizeFeedGeneration(value) {
-    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
-  }
-  async function storageCommitFeedCache(storage, generationKey, expectedGeneration, items, removeKeys) {
-    if (typeof storage.commitFeedCache === "function") {
-      return await storage.commitFeedCache(expectedGeneration, items, removeKeys);
-    }
-    return enqueueAdapterFeedOp(storage, async () => {
-      const rawGen = await storage.get(generationKey, 0);
-      const currentGen = normalizeFeedGeneration(rawGen);
-      if (expectedGeneration !== null && currentGen !== expectedGeneration) {
-        return { committed: false, generation: currentGen };
-      }
-      const nextGen = currentGen + 1;
-      await storageSetMany(storage, {
-        ...items,
-        [generationKey]: nextGen
-      });
-      if (removeKeys && removeKeys.length > 0) {
-        try {
-          await storage.remove(removeKeys);
-        } catch {
-        }
-      }
-      return { committed: true, generation: nextGen };
-    });
-  }
-  async function storageClearFeedCache(storage, generationKey, keys) {
-    if (typeof storage.clearFeedCache === "function") {
-      return await storage.clearFeedCache();
-    }
-    return enqueueAdapterFeedOp(storage, async () => {
-      const rawGen = await storage.get(generationKey, 0);
-      const nextGen = normalizeFeedGeneration(rawGen) + 1;
-      if (supportsAtomicBatch(storage)) {
-        const invalidation = { [generationKey]: nextGen };
-        for (const key of keys) {
-          invalidation[key] = null;
-        }
-        await storageSetMany(storage, invalidation);
-        try {
-          await storage.remove(keys);
-        } catch {
-        }
-      } else {
-        await storage.remove(keys);
-        await storage.set(generationKey, nextGen);
-        const persisted = normalizeFeedGeneration(await storage.get(generationKey, 0));
-        if (persisted !== nextGen) {
-          throw new Error("Feed cache generation write did not persist");
-        }
-      }
-      return nextGen;
-    });
-  }
-
   // src/config/constants.ts
   var CONFIG = {
     feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
@@ -291,47 +185,25 @@
       } catch {
       }
     }
-    async getMany(keys) {
-      if (keys.length === 0) {
-        return {};
-      }
-      const entries = await Promise.all(
-        keys.map(async (key) => [key, await this.get(key, void 0)])
-      );
-      const result = {};
-      for (const [key, value] of entries) {
-        if (value !== void 0) {
-          result[key] = value;
-        }
-      }
-      return result;
-    }
+    /**
+     * Remove every feed cache key. Unlike remove(), failures propagate so a migration that
+     * could not clear the old feed is retried instead of marking itself done.
+     */
     async clearFeedCache() {
-      const hasAsyncGM = typeof GM !== "undefined" && typeof GM.getValue === "function" && typeof GM.deleteValue === "function" && typeof GM.setValue === "function";
-      const hasSyncGM = typeof GM_getValue === "function" && typeof GM_deleteValue === "function" && typeof GM_setValue === "function";
-      if (!hasAsyncGM && !hasSyncGM) {
-        throw new Error("GM storage unavailable");
-      }
-      const rawGen = hasAsyncGM ? await GM.getValue(STORAGE_KEYS.feedGeneration, 0) : GM_getValue(STORAGE_KEYS.feedGeneration, 0);
-      const nextGen = normalizeFeedGeneration(rawGen) + 1;
       const keys = [...ALL_FEED_CACHE_KEYS];
-      if (hasAsyncGM) {
+      if (typeof GM !== "undefined" && typeof GM.deleteValue === "function") {
         const results = await Promise.allSettled(keys.map((key) => GM.deleteValue(key)));
         const firstError = results.find((r) => r.status === "rejected");
         if (firstError && firstError.status === "rejected") {
           throw firstError.reason;
         }
-      } else {
+      } else if (typeof GM_deleteValue === "function") {
         for (const key of keys) {
           GM_deleteValue(key);
         }
-      }
-      if (hasAsyncGM) {
-        await GM.setValue(STORAGE_KEYS.feedGeneration, nextGen);
       } else {
-        GM_setValue(STORAGE_KEYS.feedGeneration, nextGen);
+        throw new Error("GM storage unavailable");
       }
-      return nextGen;
     }
   };
   var gmStorageInstance = null;
@@ -345,6 +217,32 @@
     return getLocalSessionStorage();
   }
   var getGMSessionStorage = getSessionStorage;
+
+  // src/storage/types.ts
+  function isShardedStorage(storage) {
+    return typeof storage.getMany === "function" && typeof storage.setMany === "function" && typeof storage.commitFeedCache === "function";
+  }
+  async function storageGetMany(storage, keys) {
+    if (keys.length === 0) {
+      return {};
+    }
+    if (typeof storage.getMany === "function") {
+      return await storage.getMany(keys);
+    }
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await storage.get(key, void 0)])
+    );
+    const result = {};
+    for (const [key, value] of entries) {
+      if (value !== void 0) {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
+  function normalizeFeedGeneration(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+  }
 
   // src/network/gm-fetch.ts
   function gmFetch(url, timeout = 1e4) {
@@ -682,11 +580,7 @@
           const legacyFeedTimeV4 = legacyData[LEGACY_KEYS.feedTime_v4] ?? null;
           const isLegacyUser = existingEnabledServices === null && (legacyFeedData !== null || legacyFeedTime !== null || legacyFeedDataV4 !== null || legacyFeedTimeV4 !== null);
           const isExistingUser = storedVersion !== null || existingEnabledServices !== null || isLegacyUser;
-          await storageClearFeedCache(
-            this.storage,
-            STORAGE_KEYS.feedGeneration,
-            [...ALL_FEED_CACHE_KEYS]
-          );
+          await this.storage.clearFeedCache();
           await this.storage.remove([
             LEGACY_KEYS.feedData_v3,
             LEGACY_KEYS.feedTime_v3,
@@ -696,7 +590,7 @@
             LEGACY_KEYS.hostIndex_v4,
             STORAGE_KEYS.reminderShown
           ]);
-          if (supportsAtomicBatch(this.storage)) {
+          if (this.storage.setMany) {
             const updates = {
               [STORAGE_KEYS.version]: CURRENT_VERSION
             };
@@ -706,7 +600,7 @@
             if (isExistingUser) {
               updates[STORAGE_KEYS.setupComplete] = true;
             }
-            await storageSetMany(this.storage, updates);
+            await this.storage.setMany(updates);
           } else {
             if (isLegacyUser) {
               await this.storage.set(STORAGE_KEYS.enabledServices, ["trumf"]);
@@ -1191,7 +1085,7 @@ ${candidate}
     if (isOnCashbackPage(currentHost, currentPathname, ALL_FALLBACK_SERVICE_IDS, SERVICES_FALLBACK).isOnPage) {
       return { skip: false };
     }
-    if (!supportsAtomicBatch(storage)) {
+    if (!isShardedStorage(storage)) {
       const batch2 = await storageGetMany(storage, [
         STORAGE_KEYS.version,
         STORAGE_KEYS.setupComplete,
@@ -1286,6 +1180,9 @@ ${hostList.join("\n")}
     }
     return buckets;
   }
+  function isFreshFeedTime(value) {
+    return typeof value === "number" && value > 0 && Date.now() - value < CONFIG.cacheDuration;
+  }
   var FeedManager = class {
     storage;
     fetcher;
@@ -1301,286 +1198,23 @@ ${hostList.join("\n")}
       return this.services;
     }
     /**
-     * Read a generation-consistent feed snapshot.
-     * Uses a single native batched read when getMany is available; falls back to a bounded
-     * generation seqlock (read generation before and after data, retry if it changed) for
-     * adapters whose reads are split across independent get() calls.
-     */
-    async readConsistentSnapshot(keys) {
-      if (typeof this.storage.getMany === "function") {
-        const values = await this.storage.getMany([STORAGE_KEYS.feedGeneration, ...keys]);
-        return {
-          values,
-          generation: normalizeFeedGeneration(values[STORAGE_KEYS.feedGeneration])
-        };
-      }
-      const MAX_SNAPSHOT_RETRIES = 4;
-      let lastGen = 0;
-      for (let attempt = 0; attempt < MAX_SNAPSHOT_RETRIES; attempt++) {
-        const genBefore = normalizeFeedGeneration(
-          await this.storage.get(STORAGE_KEYS.feedGeneration, 0)
-        );
-        const values = await storageGetMany(this.storage, keys);
-        const genAfter = normalizeFeedGeneration(
-          await this.storage.get(STORAGE_KEYS.feedGeneration, 0)
-        );
-        if (genBefore === genAfter) {
-          return { values, generation: genBefore };
-        }
-        lastGen = genBefore;
-      }
-      return { values: {}, generation: lastGen };
-    }
-    async readCachedFeedWithGeneration() {
-      if (supportsAtomicBatch(this.storage)) {
-        const { values: snapshot, generation } = await this.readConsistentSnapshot([
-          STORAGE_KEYS.feedTime,
-          STORAGE_KEYS.feedServices,
-          ...ALL_FEED_BUCKET_KEYS,
-          STORAGE_KEYS.feedData
-        ]);
-        const storedTime2 = snapshot[STORAGE_KEYS.feedTime];
-        if (typeof storedTime2 !== "number" || storedTime2 <= 0 || Date.now() - storedTime2 >= CONFIG.cacheDuration) {
-          return { feed: null, generation };
-        }
-        const hasAllBuckets = ALL_FEED_BUCKET_KEYS.every((key) => isPlainObject(snapshot[key]));
-        if (hasAllBuckets) {
-          const merchants = {};
-          for (const key of ALL_FEED_BUCKET_KEYS) {
-            Object.assign(merchants, snapshot[key]);
-          }
-          const rawServices = snapshot[STORAGE_KEYS.feedServices];
-          const services = isPlainObject(rawServices) ? rawServices : void 0;
-          if (services) {
-            this.services = mergeServices(services, SERVICES_FALLBACK);
-          }
-          return { feed: { services: services ?? {}, merchants }, generation };
-        }
-        const storedData2 = snapshot[STORAGE_KEYS.feedData];
-        if (isValidFeed(storedData2)) {
-          this.updateServicesFromFeed(storedData2);
-          return { feed: storedData2, generation };
-        }
-        return { feed: null, generation };
-      }
-      const storedTime = await this.storage.get(STORAGE_KEYS.feedTime, null);
-      if (typeof storedTime !== "number" || storedTime <= 0) {
-        return { feed: null, generation: 0 };
-      }
-      if (Date.now() - storedTime >= CONFIG.cacheDuration) {
-        return { feed: null, generation: 0 };
-      }
-      const storedData = await this.storage.get(STORAGE_KEYS.feedData, null);
-      if (isValidFeed(storedData)) {
-        this.updateServicesFromFeed(storedData);
-        return { feed: storedData, generation: 0 };
-      }
-      return { feed: null, generation: 0 };
-    }
-    /**
-     * Get cached feed from storage (supports both sharded buckets and legacy monolithic cache)
-     */
-    async getCachedFeed() {
-      const { feed } = await this.readCachedFeedWithGeneration();
-      return feed;
-    }
-    extractHostFeedFromBatch(values, isAtomic, bucketKeys) {
-      if (isAtomic && bucketKeys.every((key) => isPlainObject(values[key]))) {
-        const merchants = bucketKeys.length === 1 ? values[bucketKeys[0]] : Object.assign(
-          {},
-          ...bucketKeys.map((key) => values[key])
-        );
-        const rawServices = values[STORAGE_KEYS.feedServices];
-        const services = isPlainObject(rawServices) ? rawServices : void 0;
-        return { services: services ?? {}, merchants };
-      }
-      const storedData = values[STORAGE_KEYS.feedData];
-      if (isValidFeed(storedData)) {
-        return storedData;
-      }
-      return null;
-    }
-    async readCachedHostFeed(currentHost, preloaded) {
-      if (supportsAtomicBatch(this.storage)) {
-        const bucketKeys = getCandidateBucketKeys(currentHost, DOMAIN_ALIASES);
-        const neededKeys = [STORAGE_KEYS.feedServices, ...bucketKeys];
-        const hasNativeBatchRead = typeof this.storage.getMany === "function";
-        const missingKeys = hasNativeBatchRead && preloaded ? neededKeys.filter((key) => !(key in preloaded)) : neededKeys;
-        const source = missingKeys.length === 0 ? preloaded : (await this.readConsistentSnapshot(neededKeys)).values;
-        if (bucketKeys.every((key) => isPlainObject(source[key]))) {
-          const merchants = bucketKeys.length === 1 ? source[bucketKeys[0]] : Object.assign(
-            {},
-            ...bucketKeys.map((key) => source[key])
-          );
-          const rawServices = source[STORAGE_KEYS.feedServices];
-          const services = isPlainObject(rawServices) ? rawServices : void 0;
-          if (services) {
-            this.services = mergeServices(services, SERVICES_FALLBACK);
-          }
-          return { services: services ?? {}, merchants };
-        }
-      }
-      const storedData = preloaded && STORAGE_KEYS.feedData in preloaded ? preloaded[STORAGE_KEYS.feedData] : await this.storage.get(STORAGE_KEYS.feedData, null);
-      if (isValidFeed(storedData)) {
-        this.updateServicesFromFeed(storedData);
-        return storedData;
-      }
-      return null;
-    }
-    /**
-     * Get only the relevant merchant bucket(s) for currentHost (from preloaded/sharded cache,
-     * legacy monolithic fallback, or a fresh/conditional network fetch).
+     * Get only the relevant merchant bucket(s) for currentHost (the whole feed on the
+     * userscript), from cache or the network.
      */
     async getFeedForHost(currentHost, preloaded) {
-      const isAtomic = supportsAtomicBatch(this.storage);
-      const hasNativeBatchRead = typeof this.storage.getMany === "function";
-      if (!isAtomic || hasNativeBatchRead) {
-        const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await this.storage.get(STORAGE_KEYS.feedTime, null);
-        const hasStoredTime = typeof storedTime === "number" && storedTime > 0;
-        const isFresh = hasStoredTime && Date.now() - storedTime < CONFIG.cacheDuration;
-        if (isFresh) {
-          const cached = await this.readCachedHostFeed(currentHost, preloaded);
-          if (cached) {
-            return cached;
-          }
-        }
+      if (isShardedStorage(this.storage) && this.fetcher.fetchFeedConditional) {
+        return this.getShardedFeedForHost(this.storage, currentHost, preloaded);
       }
-      const hasConditionalFetch = typeof this.fetcher.fetchFeedConditional === "function";
-      if (isAtomic || hasConditionalFetch) {
-        const bucketKeys = isAtomic ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
-        const dataKeys = isAtomic ? [STORAGE_KEYS.feedServices, ...bucketKeys] : [STORAGE_KEYS.feedData];
-        const snapshotKeys = isAtomic && !hasNativeBatchRead ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedEtag, ...dataKeys, STORAGE_KEYS.feedData] : [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedEtag, ...dataKeys];
-        const { values: snapshot, generation: capturedGeneration } = await this.readConsistentSnapshot(snapshotKeys);
-        const snapshotFeed = this.extractHostFeedFromBatch(snapshot, isAtomic, bucketKeys);
-        const latestTime = snapshot[STORAGE_KEYS.feedTime];
-        if (snapshotFeed && typeof latestTime === "number" && latestTime > 0 && Date.now() - latestTime < CONFIG.cacheDuration) {
-          this.updateServicesFromFeed(snapshotFeed);
-          return snapshotFeed;
+      return this.getMonolithicFeed(preloaded);
+    }
+    async getMonolithicFeed(preloaded) {
+      const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await this.storage.get(STORAGE_KEYS.feedTime, null);
+      if (isFreshFeedTime(storedTime)) {
+        const storedData = preloaded && STORAGE_KEYS.feedData in preloaded ? preloaded[STORAGE_KEYS.feedData] : await this.storage.get(STORAGE_KEYS.feedData, null);
+        if (isValidFeed(storedData)) {
+          this.updateServicesFromFeed(storedData);
+          return storedData;
         }
-        if (hasConditionalFetch) {
-          let staleCached = null;
-          let storedEtag;
-          const rawEtag = snapshot[STORAGE_KEYS.feedEtag];
-          if (snapshotFeed && typeof rawEtag === "string" && rawEtag.trim().length > 0) {
-            staleCached = snapshotFeed;
-            storedEtag = rawEtag.trim();
-          }
-          const conditional = await this.fetcher.fetchFeedConditional(
-            CONFIG.feedUrl,
-            storedEtag,
-            capturedGeneration
-          );
-          if (conditional?.notModified && staleCached && storedEtag) {
-            const refreshItems = {
-              [STORAGE_KEYS.feedTime]: Date.now()
-            };
-            const responseEtag = typeof conditional.etag === "string" && conditional.etag.trim().length > 0 ? conditional.etag.trim() : null;
-            if (responseEtag && responseEtag !== storedEtag) {
-              refreshItems[STORAGE_KEYS.feedEtag] = responseEtag;
-            }
-            let outcome = "error";
-            let conflictGeneration = capturedGeneration;
-            try {
-              const commit = await storageCommitFeedCache(
-                this.storage,
-                STORAGE_KEYS.feedGeneration,
-                capturedGeneration,
-                refreshItems
-              );
-              outcome = commit.committed ? "committed" : "conflict";
-              conflictGeneration = commit.generation;
-            } catch {
-              outcome = "error";
-            }
-            if (outcome === "error") {
-              const genValues = await storageGetMany(this.storage, [STORAGE_KEYS.feedGeneration]);
-              const persistedGen = genValues[STORAGE_KEYS.feedGeneration];
-              if (persistedGen === void 0 || persistedGen === null) {
-                outcome = "conflict";
-              } else {
-                conflictGeneration = normalizeFeedGeneration(persistedGen);
-                if (conflictGeneration !== capturedGeneration) {
-                  outcome = "conflict";
-                }
-              }
-            }
-            if (outcome !== "committed") {
-              const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
-              if (newer) {
-                return newer;
-              }
-              if (outcome === "conflict") {
-                const retry = await this.fetcher.fetchFeedConditional(
-                  CONFIG.feedUrl,
-                  void 0,
-                  conflictGeneration
-                );
-                if (retry && !retry.notModified && isValidFeed(retry.feed)) {
-                  if (retry.fromFallback) {
-                    const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
-                    if (fresher) {
-                      return fresher;
-                    }
-                    this.updateServicesFromFeed(retry.feed);
-                    return retry.feed;
-                  }
-                  return this.storeAndSliceFeed(
-                    currentHost,
-                    retry.feed,
-                    retry.etag,
-                    conflictGeneration,
-                    isAtomic,
-                    bucketKeys,
-                    dataKeys
-                  );
-                }
-                return null;
-              }
-            }
-            this.updateServicesFromFeed(staleCached);
-            return staleCached;
-          }
-          if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
-            if (conditional.fromFallback) {
-              return this.useFallbackFeed(
-                currentHost,
-                conditional.feed,
-                snapshotFeed,
-                capturedGeneration,
-                isAtomic,
-                bucketKeys,
-                dataKeys
-              );
-            }
-            return this.storeAndSliceFeed(
-              currentHost,
-              conditional.feed,
-              conditional.etag,
-              capturedGeneration,
-              isAtomic,
-              bucketKeys,
-              dataKeys
-            );
-          }
-          return null;
-        }
-        const feed2 = await this.fetcher.fetchFeed(
-          CONFIG.feedUrl,
-          void 0,
-          capturedGeneration
-        );
-        if (feed2 && isValidFeed(feed2)) {
-          return this.storeAndSliceFeed(
-            currentHost,
-            feed2,
-            null,
-            capturedGeneration,
-            isAtomic,
-            bucketKeys,
-            dataKeys
-          );
-        }
-        return null;
       }
       const feed = await this.fetcher.fetchFeed(CONFIG.feedUrl);
       if (feed && isValidFeed(feed)) {
@@ -1589,20 +1223,163 @@ ${hostList.join("\n")}
       }
       return null;
     }
-    async readFreshHostFeed(isAtomic, bucketKeys, dataKeys) {
-      const { values: current } = await this.readConsistentSnapshot([
-        STORAGE_KEYS.feedTime,
-        ...dataKeys
-      ]);
-      const currentTime = current[STORAGE_KEYS.feedTime];
-      if (typeof currentTime === "number" && currentTime > 0 && Date.now() - currentTime < CONFIG.cacheDuration) {
-        const newerFeed = this.extractHostFeedFromBatch(current, isAtomic, bucketKeys);
-        if (newerFeed) {
-          this.updateServicesFromFeed(newerFeed);
-          return newerFeed;
+    async cacheMonolithicFeed(data) {
+      this.updateServicesFromFeed(data);
+      try {
+        await this.storage.set(STORAGE_KEYS.feedData, data);
+        await this.storage.set(STORAGE_KEYS.feedTime, Date.now());
+        await this.storage.set(
+          STORAGE_KEYS.hostIndex,
+          serializeHostIndex(Object.keys(data.merchants))
+        );
+      } catch {
+      }
+    }
+    async getShardedFeedForHost(storage, currentHost, preloaded) {
+      const bucketKeys = getCandidateBucketKeys(currentHost, DOMAIN_ALIASES);
+      const dataKeys = [STORAGE_KEYS.feedServices, ...bucketKeys];
+      const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await storage.get(STORAGE_KEYS.feedTime, null);
+      if (isFreshFeedTime(storedTime)) {
+        const source = preloaded && dataKeys.every((key) => key in preloaded) ? preloaded : await storage.getMany(dataKeys);
+        const cached = this.extractHostFeed(source, bucketKeys);
+        if (cached) {
+          return cached;
         }
       }
+      const snapshot = await storage.getMany([
+        STORAGE_KEYS.feedGeneration,
+        STORAGE_KEYS.feedTime,
+        STORAGE_KEYS.feedEtag,
+        ...dataKeys
+      ]);
+      const capturedGeneration = normalizeFeedGeneration(snapshot[STORAGE_KEYS.feedGeneration]);
+      const snapshotFeed = this.extractHostFeed(snapshot, bucketKeys);
+      if (snapshotFeed && isFreshFeedTime(snapshot[STORAGE_KEYS.feedTime])) {
+        return snapshotFeed;
+      }
+      let staleCached = null;
+      let storedEtag;
+      const rawEtag = snapshot[STORAGE_KEYS.feedEtag];
+      if (snapshotFeed && typeof rawEtag === "string" && rawEtag.trim().length > 0) {
+        staleCached = snapshotFeed;
+        storedEtag = rawEtag.trim();
+      }
+      const conditional = await this.fetcher.fetchFeedConditional(
+        CONFIG.feedUrl,
+        storedEtag,
+        capturedGeneration
+      );
+      if (conditional?.notModified && staleCached && storedEtag) {
+        const refreshItems = {
+          [STORAGE_KEYS.feedTime]: Date.now()
+        };
+        const responseEtag = typeof conditional.etag === "string" && conditional.etag.trim().length > 0 ? conditional.etag.trim() : null;
+        if (responseEtag && responseEtag !== storedEtag) {
+          refreshItems[STORAGE_KEYS.feedEtag] = responseEtag;
+        }
+        let outcome = "error";
+        let conflictGeneration = capturedGeneration;
+        try {
+          const commit = await storage.commitFeedCache(capturedGeneration, refreshItems);
+          outcome = commit.committed ? "committed" : "conflict";
+          conflictGeneration = commit.generation;
+        } catch {
+          outcome = "error";
+        }
+        if (outcome === "error") {
+          const genValues = await storage.getMany([STORAGE_KEYS.feedGeneration]);
+          const persistedGen = genValues[STORAGE_KEYS.feedGeneration];
+          if (persistedGen === void 0 || persistedGen === null) {
+            outcome = "conflict";
+          } else {
+            conflictGeneration = normalizeFeedGeneration(persistedGen);
+            if (conflictGeneration !== capturedGeneration) {
+              outcome = "conflict";
+            }
+          }
+        }
+        if (outcome !== "committed") {
+          const newer = await this.readFreshHostFeed(storage, bucketKeys, dataKeys);
+          if (newer) {
+            return newer;
+          }
+          if (outcome === "conflict") {
+            const retry = await this.fetcher.fetchFeedConditional(
+              CONFIG.feedUrl,
+              void 0,
+              conflictGeneration
+            );
+            if (retry && !retry.notModified && isValidFeed(retry.feed)) {
+              if (retry.fromFallback) {
+                const fresher = await this.readFreshHostFeed(storage, bucketKeys, dataKeys);
+                if (fresher) {
+                  return fresher;
+                }
+                this.updateServicesFromFeed(retry.feed);
+                return retry.feed;
+              }
+              return this.storeAndSliceFeed(
+                storage,
+                currentHost,
+                retry.feed,
+                retry.etag,
+                conflictGeneration,
+                bucketKeys,
+                dataKeys
+              );
+            }
+            return null;
+          }
+        }
+        this.updateServicesFromFeed(staleCached);
+        return staleCached;
+      }
+      if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
+        if (conditional.fromFallback) {
+          return this.useFallbackFeed(
+            storage,
+            currentHost,
+            conditional.feed,
+            snapshotFeed,
+            capturedGeneration,
+            bucketKeys,
+            dataKeys
+          );
+        }
+        return this.storeAndSliceFeed(
+          storage,
+          currentHost,
+          conditional.feed,
+          conditional.etag,
+          capturedGeneration,
+          bucketKeys,
+          dataKeys
+        );
+      }
       return null;
+    }
+    /**
+     * The candidate merchant buckets plus services from a batch read, or null when any bucket
+     * is missing. Updates the service registry from the stored services.
+     */
+    extractHostFeed(values, bucketKeys) {
+      if (!bucketKeys.every((key) => isPlainObject(values[key]))) {
+        return null;
+      }
+      const merchants = bucketKeys.length === 1 ? values[bucketKeys[0]] : Object.assign({}, ...bucketKeys.map((key) => values[key]));
+      const rawServices = values[STORAGE_KEYS.feedServices];
+      const services = isPlainObject(rawServices) ? rawServices : void 0;
+      if (services) {
+        this.services = mergeServices(services, SERVICES_FALLBACK);
+      }
+      return { services: services ?? {}, merchants };
+    }
+    async readFreshHostFeed(storage, bucketKeys, dataKeys) {
+      const current = await storage.getMany([STORAGE_KEYS.feedTime, ...dataKeys]);
+      if (!isFreshFeedTime(current[STORAGE_KEYS.feedTime])) {
+        return null;
+      }
+      return this.extractHostFeed(current, bucketKeys);
     }
     /**
      * GitHub was unreachable and the worker returned the packaged feed. Cache the result for
@@ -1612,15 +1389,15 @@ ${hostList.join("\n")}
      * generation-checked, so neither can overwrite a feed another tab just fetched or revive a
      * cleared cache.
      */
-    async useFallbackFeed(currentHost, packaged, staleFeed, expectedGeneration, isAtomic, bucketKeys, dataKeys) {
+    async useFallbackFeed(storage, currentHost, packaged, staleFeed, expectedGeneration, bucketKeys, dataKeys) {
       const feedTime = Date.now() - CONFIG.cacheDuration + CONFIG.fallbackCacheDuration;
       if (!staleFeed) {
         return this.storeAndSliceFeed(
+          storage,
           currentHost,
           packaged,
           null,
           expectedGeneration,
-          isAtomic,
           bucketKeys,
           dataKeys,
           feedTime
@@ -1628,12 +1405,9 @@ ${hostList.join("\n")}
       }
       let committed = false;
       try {
-        const commit = await storageCommitFeedCache(
-          this.storage,
-          STORAGE_KEYS.feedGeneration,
-          expectedGeneration,
-          { [STORAGE_KEYS.feedTime]: feedTime }
-        );
+        const commit = await storage.commitFeedCache(expectedGeneration, {
+          [STORAGE_KEYS.feedTime]: feedTime
+        });
         committed = commit.committed;
       } catch {
       }
@@ -1641,133 +1415,48 @@ ${hostList.join("\n")}
         this.updateServicesFromFeed(staleFeed);
         return staleFeed;
       }
-      const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+      const newer = await this.readFreshHostFeed(storage, bucketKeys, dataKeys);
       if (newer) {
         return newer;
       }
       this.updateServicesFromFeed(packaged);
       return packaged;
     }
-    async storeAndSliceFeed(currentHost, feed, etag, expectedGeneration, isAtomic, bucketKeys, dataKeys, feedTime = Date.now()) {
-      if (isAtomic) {
-        const buckets = partitionMerchantsByBucket(feed.merchants);
-        const status2 = await this.commitShardedFeed(
-          feed,
-          buckets,
-          etag,
-          expectedGeneration,
-          feedTime
-        );
-        if (status2 !== "committed") {
-          const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
-          if (newer) {
-            return newer;
-          }
-          this.updateServicesFromFeed(feed);
-        }
-        const bucketIndices = getCandidateBucketIndices(currentHost, DOMAIN_ALIASES);
-        const merchants = bucketIndices.length === 1 ? buckets[bucketIndices[0]] : Object.assign({}, ...bucketIndices.map((idx) => buckets[idx]));
-        return { services: feed.services, merchants };
-      }
+    /**
+     * Commit a fetched feed as 32 buckets + Bloom filter + services in one generation-checked
+     * write, and return the slice for currentHost (or a fresher feed another tab committed).
+     */
+    async storeAndSliceFeed(storage, currentHost, feed, etag, expectedGeneration, bucketKeys, dataKeys, feedTime = Date.now()) {
+      const buckets = partitionMerchantsByBucket(feed.merchants);
       const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
-      const hosts = feed.merchants ? Object.keys(feed.merchants) : [];
-      let status = "error";
-      try {
-        const result = await storageCommitFeedCache(
-          this.storage,
-          STORAGE_KEYS.feedGeneration,
-          expectedGeneration,
-          {
-            [STORAGE_KEYS.feedData]: feed,
-            [STORAGE_KEYS.feedTime]: feedTime,
-            [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
-            [STORAGE_KEYS.feedEtag]: normalizedEtag
-          }
-        );
-        status = result.committed ? "committed" : "conflict";
-      } catch {
-        status = "error";
+      const items = {
+        [STORAGE_KEYS.feedTime]: feedTime,
+        [STORAGE_KEYS.feedServices]: feed.services ?? {},
+        [STORAGE_KEYS.hostBloom]: buildHostBloom(Object.keys(feed.merchants)),
+        [STORAGE_KEYS.feedEtag]: normalizedEtag
+      };
+      for (let i = 0; i < FEED_BUCKET_COUNT; i++) {
+        items[getFeedBucketKey(i)] = buckets[i];
       }
-      if (status !== "committed") {
-        const newer = await this.readFreshHostFeed(false, [], dataKeys);
+      let committed = false;
+      try {
+        const result = await storage.commitFeedCache(expectedGeneration, items, [
+          STORAGE_KEYS.feedData,
+          STORAGE_KEYS.hostIndex
+        ]);
+        committed = result.committed;
+      } catch {
+      }
+      if (!committed) {
+        const newer = await this.readFreshHostFeed(storage, bucketKeys, dataKeys);
         if (newer) {
           return newer;
         }
       }
       this.updateServicesFromFeed(feed);
-      return feed;
-    }
-    /**
-     * Clear all persisted feed cache keys through the same single writer used for commits,
-     * advancing the cache generation so in-flight refreshes cannot revive cleared data.
-     */
-    async clearCache() {
-      await storageClearFeedCache(this.storage, STORAGE_KEYS.feedGeneration, [...ALL_FEED_CACHE_KEYS]);
-    }
-    /**
-     * Cache feed data to storage.
-     * Uses 32 host-sharded buckets + Bloom filter + services map only when the adapter
-     * supports atomic batch writes (setMany); otherwise keeps the feed monolithic so
-     * interleaved refreshes cannot mix keys from different feed versions.
-     */
-    async cacheFeed(data) {
-      if (supportsAtomicBatch(this.storage)) {
-        const buckets = partitionMerchantsByBucket(data.merchants ?? {});
-        const status = await this.commitShardedFeed(data, buckets, null, null);
-        if (status !== "committed") {
-          this.updateServicesFromFeed(data);
-        }
-      } else {
-        await this.cacheMonolithicFeed(data);
-      }
-    }
-    async commitShardedFeed(data, buckets, etag = null, expectedGeneration = null, feedTime = Date.now()) {
-      if (!supportsAtomicBatch(this.storage)) {
-        await this.cacheMonolithicFeed(data);
-        return "committed";
-      }
-      try {
-        const hosts = data.merchants ? Object.keys(data.merchants) : [];
-        const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
-        const items = {
-          [STORAGE_KEYS.feedTime]: feedTime,
-          [STORAGE_KEYS.feedServices]: data.services ?? {},
-          [STORAGE_KEYS.hostBloom]: buildHostBloom(hosts),
-          [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
-          [STORAGE_KEYS.feedEtag]: normalizedEtag
-        };
-        for (let i = 0; i < FEED_BUCKET_COUNT; i++) {
-          items[getFeedBucketKey(i)] = buckets[i];
-        }
-        const result = await storageCommitFeedCache(
-          this.storage,
-          STORAGE_KEYS.feedGeneration,
-          expectedGeneration,
-          items,
-          [STORAGE_KEYS.feedData]
-        );
-        if (result.committed) {
-          this.updateServicesFromFeed(data);
-          return "committed";
-        }
-        return "conflict";
-      } catch {
-        return "error";
-      }
-    }
-    async cacheMonolithicFeed(data) {
-      this.updateServicesFromFeed(data);
-      try {
-        await this.storage.set(STORAGE_KEYS.feedData, data);
-        await this.storage.set(STORAGE_KEYS.feedTime, Date.now());
-        if (data.merchants) {
-          await this.storage.set(
-            STORAGE_KEYS.hostIndex,
-            serializeHostIndex(Object.keys(data.merchants))
-          );
-        }
-      } catch {
-      }
+      const bucketIndices = getCandidateBucketIndices(currentHost, DOMAIN_ALIASES);
+      const merchants = bucketIndices.length === 1 ? buckets[bucketIndices[0]] : Object.assign({}, ...bucketIndices.map((idx) => buckets[idx]));
+      return { services: feed.services, merchants };
     }
     /**
      * Update service registry from feed data
@@ -1776,38 +1465,6 @@ ${hostList.join("\n")}
       if (feed.services) {
         this.services = mergeServices(feed.services, SERVICES_FALLBACK);
       }
-    }
-    /**
-     * Get full feed (from cache or fetch) without pinning it in memory long-term
-     */
-    async getFeed() {
-      const { feed: cached, generation: capturedGeneration } = await this.readCachedFeedWithGeneration();
-      if (cached) {
-        return cached;
-      }
-      const isAtomic = supportsAtomicBatch(this.storage);
-      const feed = await this.fetcher.fetchFeed(
-        CONFIG.feedUrl,
-        void 0,
-        isAtomic ? capturedGeneration : void 0
-      );
-      if (feed && isValidFeed(feed)) {
-        if (isAtomic) {
-          const buckets = partitionMerchantsByBucket(feed.merchants ?? {});
-          const status = await this.commitShardedFeed(feed, buckets, null, capturedGeneration);
-          if (status !== "committed") {
-            const newer = await this.getCachedFeed();
-            if (newer) {
-              return newer;
-            }
-            this.updateServicesFromFeed(feed);
-          }
-        } else {
-          await this.cacheMonolithicFeed(feed);
-        }
-        return feed;
-      }
-      return null;
     }
   };
   async function isKnownMerchantHost(storage, currentHost, domainAliases) {
@@ -2041,9 +1698,8 @@ ${hostList.join("\n")}
   async function initialize(adapters, currentHost, currentPathname = "/", prefetched) {
     const { storage, fetcher, i18n } = adapters;
     const settings = new Settings(storage, currentHost);
-    const useShardedCache = supportsAtomicBatch(storage);
-    const canPreloadShardedFeed = useShardedCache && typeof storage.getMany === "function";
-    const candidateBucketKeys = canPreloadShardedFeed ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
+    const useShardedCache = isShardedStorage(storage);
+    const candidateBucketKeys = useShardedCache ? getCandidateBucketKeys(currentHost, DOMAIN_ALIASES) : [];
     let preloaded;
     if (prefetched && STORAGE_KEYS.version in prefetched) {
       if (prefetched[STORAGE_KEYS.version] !== CURRENT_VERSION) {
@@ -2057,7 +1713,7 @@ ${hostList.join("\n")}
           }
         }
         if (hostMightMatch) {
-          const feedKeys = canPreloadShardedFeed ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys] : useShardedCache ? [] : [STORAGE_KEYS.feedTime];
+          const feedKeys = useShardedCache ? [STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys] : [STORAGE_KEYS.feedTime];
           for (const key of feedKeys) {
             if (!(key in prefetched)) {
               keysToFetch.push(key);
@@ -2073,19 +1729,14 @@ ${hostList.join("\n")}
       }
     } else {
       const base = prefetched ?? {};
-      const desiredKeys = canPreloadShardedFeed ? [
+      const desiredKeys = useShardedCache ? [
         STORAGE_KEYS.version,
         ...SETTINGS_STORAGE_KEYS,
         STORAGE_KEYS.hostBloom,
         STORAGE_KEYS.feedTime,
         STORAGE_KEYS.feedServices,
         ...candidateBucketKeys
-      ] : useShardedCache ? [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostBloom] : [
-        STORAGE_KEYS.version,
-        ...SETTINGS_STORAGE_KEYS,
-        STORAGE_KEYS.hostIndex,
-        STORAGE_KEYS.feedTime
-      ];
+      ] : [STORAGE_KEYS.version, ...SETTINGS_STORAGE_KEYS, STORAGE_KEYS.hostIndex, STORAGE_KEYS.feedTime];
       const keysToFetch = desiredKeys.filter((key) => !(key in base));
       const fetched = keysToFetch.length > 0 ? await storageGetMany(storage, keysToFetch) : {};
       const combined = { ...base };

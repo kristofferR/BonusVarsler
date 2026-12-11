@@ -4,15 +4,9 @@
  */
 
 import type { StorageAdapter } from "../storage/types.js";
-import {
-  storageClearFeedCache,
-  storageGetMany,
-  storageSetMany,
-  supportsAtomicBatch,
-} from "../storage/types.js";
+import { storageGetMany } from "../storage/types.js";
 import type { Position, Theme } from "../config/constants.js";
 import {
-  ALL_FEED_CACHE_KEYS,
   SETTINGS_STORAGE_KEYS,
   STORAGE_KEYS,
   LEGACY_KEYS,
@@ -111,13 +105,9 @@ export class Settings {
         const isExistingUser =
           storedVersion !== null || existingEnabledServices !== null || isLegacyUser;
 
-        // Remove all cache-related (old + sharded) via the serialized cache writer so any
-        // concurrent refresh sees the bumped generation, then remove legacy keys (v3 and v4)
-        await storageClearFeedCache(
-          this.storage,
-          STORAGE_KEYS.feedGeneration,
-          [...ALL_FEED_CACHE_KEYS]
-        );
+        // Remove all cache-related keys (in the extension, through the worker's serialized
+        // writer so a concurrent refresh can't revive them), then legacy keys (v3 and v4)
+        await this.storage.clearFeedCache();
         await this.storage.remove([
           LEGACY_KEYS.feedData_v3,
           LEGACY_KEYS.feedTime_v3,
@@ -128,7 +118,7 @@ export class Settings {
           STORAGE_KEYS.reminderShown,
         ]);
 
-        if (supportsAtomicBatch(this.storage)) {
+        if (this.storage.setMany) {
           const updates: Record<string, unknown> = {
             [STORAGE_KEYS.version]: CURRENT_VERSION,
           };
@@ -138,7 +128,7 @@ export class Settings {
           if (isExistingUser) {
             updates[STORAGE_KEYS.setupComplete] = true;
           }
-          await storageSetMany(this.storage, updates);
+          await this.storage.setMany(updates);
         } else {
           // Non-atomic adapters (e.g. GMStorage): persist settings before publishing version
           if (isLegacyUser) {

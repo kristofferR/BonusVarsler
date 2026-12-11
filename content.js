@@ -88,7 +88,6 @@
       if (!response?.cleared) {
         throw new Error(response?.error || "Feed cache clear failed");
       }
-      return typeof response.generation === "number" ? response.generation : 0;
     }
   };
   var extensionStorageInstance = null;
@@ -104,8 +103,8 @@
   var getExtensionSessionStorage = getSessionStorage;
 
   // src/storage/types.ts
-  function supportsAtomicBatch(storage) {
-    return typeof storage.setMany === "function";
+  function isShardedStorage(storage) {
+    return typeof storage.getMany === "function" && typeof storage.setMany === "function" && typeof storage.commitFeedCache === "function";
   }
   async function storageGetMany(storage, keys) {
     if (keys.length === 0) {
@@ -541,7 +540,7 @@ ${candidate}
     if (isOnCashbackPage(currentHost, currentPathname, ALL_FALLBACK_SERVICE_IDS, SERVICES_FALLBACK).isOnPage) {
       return { skip: false };
     }
-    if (!supportsAtomicBatch(storage)) {
+    if (!isShardedStorage(storage)) {
       const batch2 = await storageGetMany(storage, [
         STORAGE_KEYS.version,
         STORAGE_KEYS.setupComplete,
@@ -609,7 +608,7 @@ ${candidate}
     return false;
   }
   async function prefetchStage2Data(storage, currentHost, gatePrefetched) {
-    if (!supportsAtomicBatch(storage)) {
+    if (!isShardedStorage(storage)) {
       return gatePrefetched;
     }
     if (gatePrefetched && STORAGE_KEYS.version in gatePrefetched && gatePrefetched[STORAGE_KEYS.version] !== CURRENT_VERSION) {
@@ -623,14 +622,14 @@ ${candidate}
       STORAGE_KEYS.hostBloom
     ];
     const bloomResult = STORAGE_KEYS.hostBloom in base ? mightContainHost(base[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES) : null;
-    if (bloomResult !== false && typeof storage.getMany === "function") {
+    if (bloomResult !== false) {
       desiredKeys.push(STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys);
     }
     const keysToFetch = desiredKeys.filter((key) => !(key in base));
     if (keysToFetch.length === 0) {
       return base;
     }
-    const fetched = await storageGetMany(storage, keysToFetch);
+    const fetched = await storage.getMany(keysToFetch);
     const combined = { ...base };
     for (const key of keysToFetch) {
       combined[key] = fetched[key];

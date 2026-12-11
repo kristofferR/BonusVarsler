@@ -5,7 +5,7 @@
  */
 
 import type { StorageAdapter, SessionStorageAdapter } from "../storage/types.js";
-import { storageGetMany, supportsAtomicBatch } from "../storage/types.js";
+import { isShardedStorage, storageGetMany } from "../storage/types.js";
 import {
   CONFIG,
   CURRENT_VERSION,
@@ -164,9 +164,9 @@ export async function evaluatePageGate(
     return { skip: false };
   }
 
-  if (!supportsAtomicBatch(storage)) {
-    // Non-atomic adapters (e.g., GMStorage) keep the feed monolithic and do not write a Bloom filter;
-    // batch version, setupComplete, and hostIndex directly with zero wasted Bloom probes.
+  if (!isShardedStorage(storage)) {
+    // The userscript keeps the feed monolithic and writes no Bloom filter; batch version,
+    // setupComplete, and hostIndex directly with zero wasted Bloom probes.
     const batch = await storageGetMany(storage, [
       STORAGE_KEYS.version,
       STORAGE_KEYS.setupComplete,
@@ -216,7 +216,7 @@ export async function evaluatePageGate(
     return { skip: false, prefetched };
   }
 
-  // Fallback for installs or tests that only have hostIndex (no Bloom filter yet)
+  // Installs that predate sharding have a hostIndex but no Bloom filter until migration
   const rawHostIndex = await storage.get<unknown>(STORAGE_KEYS.hostIndex, null);
   const isKnown = checkHostIndexValue(rawHostIndex, currentHost, DOMAIN_ALIASES);
   if (isKnown === false) {
@@ -281,7 +281,7 @@ export async function prefetchStage2Data(
   currentHost: string,
   gatePrefetched?: Record<string, unknown>
 ): Promise<Record<string, unknown> | undefined> {
-  if (!supportsAtomicBatch(storage)) {
+  if (!isShardedStorage(storage)) {
     return gatePrefetched;
   }
 
@@ -306,9 +306,7 @@ export async function prefetchStage2Data(
     STORAGE_KEYS.hostBloom in base
       ? mightContainHost(base[STORAGE_KEYS.hostBloom], currentHost, DOMAIN_ALIASES)
       : null;
-  // Only preload sharded feed keys when the adapter has native atomic batched reads (getMany);
-  // split-read adapters defer to FeedManager's generation seqlock to avoid mixed-version reads.
-  if (bloomResult !== false && typeof storage.getMany === "function") {
+  if (bloomResult !== false) {
     desiredKeys.push(STORAGE_KEYS.feedTime, STORAGE_KEYS.feedServices, ...candidateBucketKeys);
   }
 
@@ -317,7 +315,7 @@ export async function prefetchStage2Data(
     return base;
   }
 
-  const fetched = await storageGetMany(storage, keysToFetch);
+  const fetched = await storage.getMany(keysToFetch);
   const combined: Record<string, unknown> = { ...base };
   for (const key of keysToFetch) {
     combined[key] = fetched[key];
