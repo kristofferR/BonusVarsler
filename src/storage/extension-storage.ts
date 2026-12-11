@@ -2,7 +2,7 @@
  * Extension storage adapter using browser.storage.local
  */
 
-import type { FeedCacheCommitResult, StorageAdapter } from "./types.js";
+import type { FeedCacheCommitResult, ShardedStorageAdapter } from "./types.js";
 import { LocalSessionStorage, getLocalSessionStorage } from "./local-session-storage.js";
 
 // Use browser API (Firefox) or chrome API (Chrome/Edge)
@@ -10,7 +10,7 @@ function getBrowserAPI(): typeof chrome {
   return typeof browser !== "undefined" ? browser : chrome;
 }
 
-export class ExtensionStorage implements StorageAdapter {
+export class ExtensionStorage implements ShardedStorageAdapter {
   async get<T>(key: string, defaultValue: T): Promise<T> {
     try {
       const result = await getBrowserAPI().storage.local.get(key);

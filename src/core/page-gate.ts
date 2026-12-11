@@ -216,7 +216,8 @@ export async function evaluatePageGate(
     return { skip: false, prefetched };
   }
 
-  // Installs that predate sharding have a hostIndex but no Bloom filter until migration
+  // No Bloom filter yet: a leftover hostIndex from before sharding until the first sharded
+  // commit removes it, or nothing on a cold cache
   const rawHostIndex = await storage.get<unknown>(STORAGE_KEYS.hostIndex, null);
   const isKnown = checkHostIndexValue(rawHostIndex, currentHost, DOMAIN_ALIASES);
   if (isKnown === false) {

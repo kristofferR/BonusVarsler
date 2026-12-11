@@ -220,6 +220,7 @@ export class FeedManager {
           : await storage.getMany(dataKeys);
       const cached = this.extractHostFeed(source, bucketKeys);
       if (cached) {
+        this.updateServicesFromFeed(cached);
         return cached;
       }
     }
@@ -238,6 +239,7 @@ export class FeedManager {
 
     // Another tab may have finished refreshing while we waited; reuse it directly.
     if (snapshotFeed && isFreshFeedTime(snapshot[STORAGE_KEYS.feedTime])) {
+      this.updateServicesFromFeed(snapshotFeed);
       return snapshotFeed;
     }
 
@@ -362,7 +364,7 @@ export class FeedManager {
 
   /**
    * The candidate merchant buckets plus services from a batch read, or null when any bucket
-   * is missing. Updates the service registry from the stored services.
+   * is missing.
    */
   private extractHostFeed(
     values: Record<string, unknown>,
@@ -379,11 +381,8 @@ export class FeedManager {
     const rawServices = values[STORAGE_KEYS.feedServices];
     const services = isPlainObject(rawServices)
       ? (rawServices as Record<string, Partial<Service>>)
-      : undefined;
-    if (services) {
-      this.services = mergeServices(services, SERVICES_FALLBACK);
-    }
-    return { services: services ?? {}, merchants };
+      : {};
+    return { services, merchants };
   }
 
   private async readFreshHostFeed(
@@ -395,7 +394,11 @@ export class FeedManager {
     if (!isFreshFeedTime(current[STORAGE_KEYS.feedTime])) {
       return null;
     }
-    return this.extractHostFeed(current, bucketKeys);
+    const feed = this.extractHostFeed(current, bucketKeys);
+    if (feed) {
+      this.updateServicesFromFeed(feed);
+    }
+    return feed;
   }
 
   /**

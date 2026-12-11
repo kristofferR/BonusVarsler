@@ -1243,6 +1243,7 @@ ${hostList.join("\n")}
         const source = preloaded && dataKeys.every((key) => key in preloaded) ? preloaded : await storage.getMany(dataKeys);
         const cached = this.extractHostFeed(source, bucketKeys);
         if (cached) {
+          this.updateServicesFromFeed(cached);
           return cached;
         }
       }
@@ -1255,6 +1256,7 @@ ${hostList.join("\n")}
       const capturedGeneration = normalizeFeedGeneration(snapshot[STORAGE_KEYS.feedGeneration]);
       const snapshotFeed = this.extractHostFeed(snapshot, bucketKeys);
       if (snapshotFeed && isFreshFeedTime(snapshot[STORAGE_KEYS.feedTime])) {
+        this.updateServicesFromFeed(snapshotFeed);
         return snapshotFeed;
       }
       let staleCached = null;
@@ -1360,7 +1362,7 @@ ${hostList.join("\n")}
     }
     /**
      * The candidate merchant buckets plus services from a batch read, or null when any bucket
-     * is missing. Updates the service registry from the stored services.
+     * is missing.
      */
     extractHostFeed(values, bucketKeys) {
       if (!bucketKeys.every((key) => isPlainObject(values[key]))) {
@@ -1368,18 +1370,19 @@ ${hostList.join("\n")}
       }
       const merchants = bucketKeys.length === 1 ? values[bucketKeys[0]] : Object.assign({}, ...bucketKeys.map((key) => values[key]));
       const rawServices = values[STORAGE_KEYS.feedServices];
-      const services = isPlainObject(rawServices) ? rawServices : void 0;
-      if (services) {
-        this.services = mergeServices(services, SERVICES_FALLBACK);
-      }
-      return { services: services ?? {}, merchants };
+      const services = isPlainObject(rawServices) ? rawServices : {};
+      return { services, merchants };
     }
     async readFreshHostFeed(storage, bucketKeys, dataKeys) {
       const current = await storage.getMany([STORAGE_KEYS.feedTime, ...dataKeys]);
       if (!isFreshFeedTime(current[STORAGE_KEYS.feedTime])) {
         return null;
       }
-      return this.extractHostFeed(current, bucketKeys);
+      const feed = this.extractHostFeed(current, bucketKeys);
+      if (feed) {
+        this.updateServicesFromFeed(feed);
+      }
+      return feed;
     }
     /**
      * GitHub was unreachable and the worker returned the packaged feed. Cache the result for
