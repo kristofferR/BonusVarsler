@@ -133,6 +133,8 @@
     feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
     cacheDuration: 48 * 60 * 60 * 1e3,
     // 48 hours
+    fallbackCacheDuration: 60 * 60 * 1e3,
+    // 1 hour: how often to retry GitHub while it is unreachable
     messageDuration: 10 * 60 * 1e3,
     // 10 minutes
     pageVisitsBeforeCooldown: 3,
@@ -1515,12 +1517,15 @@ ${hostList.join("\n")}
                 );
                 if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                   if (retry.fromFallback) {
-                    const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
-                    if (fresher) {
-                      return fresher;
-                    }
-                    this.updateServicesFromFeed(retry.feed);
-                    return retry.feed;
+                    return this.useFallbackFeed(
+                      currentHost,
+                      retry.feed,
+                      null,
+                      conflictGeneration,
+                      isAtomic,
+                      bucketKeys,
+                      dataKeys
+                    );
                   }
                   return this.storeAndSliceFeed(
                     currentHost,
@@ -1540,12 +1545,15 @@ ${hostList.join("\n")}
           }
           if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
             if (conditional.fromFallback) {
-              const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
-              if (newer) {
-                return newer;
-              }
-              this.updateServicesFromFeed(conditional.feed);
-              return conditional.feed;
+              return this.useFallbackFeed(
+                currentHost,
+                conditional.feed,
+                snapshotFeed,
+                capturedGeneration,
+                isAtomic,
+                bucketKeys,
+                dataKeys
+              );
             }
             return this.storeAndSliceFeed(
               currentHost,
@@ -1599,10 +1607,60 @@ ${hostList.join("\n")}
       }
       return null;
     }
-    async storeAndSliceFeed(currentHost, feed, etag, expectedGeneration, isAtomic, bucketKeys, dataKeys) {
+    /**
+     * GitHub was unreachable and the worker returned the packaged feed. Cache the result for
+     * CONFIG.fallbackCacheDuration so later pages don't each wait out the retry backoff: keep the
+     * stale remote feed when there is one (migration clears the cache on every upgrade, so it is
+     * always newer than the packaged copy), otherwise cache the packaged feed. Both commits are
+     * generation-checked, so neither can overwrite a feed another tab just fetched or revive a
+     * cleared cache.
+     */
+    async useFallbackFeed(currentHost, packaged, staleFeed, expectedGeneration, isAtomic, bucketKeys, dataKeys) {
+      const feedTime = Date.now() - CONFIG.cacheDuration + CONFIG.fallbackCacheDuration;
+      if (!staleFeed) {
+        return this.storeAndSliceFeed(
+          currentHost,
+          packaged,
+          null,
+          expectedGeneration,
+          isAtomic,
+          bucketKeys,
+          dataKeys,
+          feedTime
+        );
+      }
+      let committed = false;
+      try {
+        const commit = await storageCommitFeedCache(
+          this.storage,
+          STORAGE_KEYS.feedGeneration,
+          expectedGeneration,
+          { [STORAGE_KEYS.feedTime]: feedTime }
+        );
+        committed = commit.committed;
+      } catch {
+      }
+      if (committed) {
+        this.updateServicesFromFeed(staleFeed);
+        return staleFeed;
+      }
+      const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+      if (newer) {
+        return newer;
+      }
+      this.updateServicesFromFeed(packaged);
+      return packaged;
+    }
+    async storeAndSliceFeed(currentHost, feed, etag, expectedGeneration, isAtomic, bucketKeys, dataKeys, feedTime = Date.now()) {
       if (isAtomic) {
         const buckets = partitionMerchantsByBucket(feed.merchants);
-        const status2 = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
+        const status2 = await this.commitShardedFeed(
+          feed,
+          buckets,
+          etag,
+          expectedGeneration,
+          feedTime
+        );
         if (status2 !== "committed") {
           const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
           if (newer) {
@@ -1624,7 +1682,7 @@ ${hostList.join("\n")}
           expectedGeneration,
           {
             [STORAGE_KEYS.feedData]: feed,
-            [STORAGE_KEYS.feedTime]: Date.now(),
+            [STORAGE_KEYS.feedTime]: feedTime,
             [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
             [STORAGE_KEYS.feedEtag]: normalizedEtag
           }
@@ -1666,7 +1724,7 @@ ${hostList.join("\n")}
         await this.cacheMonolithicFeed(data);
       }
     }
-    async commitShardedFeed(data, buckets, etag = null, expectedGeneration = null) {
+    async commitShardedFeed(data, buckets, etag = null, expectedGeneration = null, feedTime = Date.now()) {
       if (!supportsAtomicBatch(this.storage)) {
         await this.cacheMonolithicFeed(data);
         return "committed";
@@ -1675,7 +1733,7 @@ ${hostList.join("\n")}
         const hosts = data.merchants ? Object.keys(data.merchants) : [];
         const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
         const items = {
-          [STORAGE_KEYS.feedTime]: Date.now(),
+          [STORAGE_KEYS.feedTime]: feedTime,
           [STORAGE_KEYS.feedServices]: data.services ?? {},
           [STORAGE_KEYS.hostBloom]: buildHostBloom(hosts),
           [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),

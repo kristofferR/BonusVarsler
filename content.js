@@ -131,6 +131,8 @@
     feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
     cacheDuration: 48 * 60 * 60 * 1e3,
     // 48 hours
+    fallbackCacheDuration: 60 * 60 * 1e3,
+    // 1 hour: how often to retry GitHub while it is unreachable
     messageDuration: 10 * 60 * 1e3,
     // 10 minutes
     pageVisitsBeforeCooldown: 3,

@@ -472,13 +472,15 @@ export class FeedManager {
               );
               if (retry && !retry.notModified && isValidFeed(retry.feed)) {
                 if (retry.fromFallback) {
-                  // Another tab may have committed a fresh feed while the retry ran
-                  const fresher = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
-                  if (fresher) {
-                    return fresher;
-                  }
-                  this.updateServicesFromFeed(retry.feed);
-                  return retry.feed;
+                  return this.useFallbackFeed(
+                    currentHost,
+                    retry.feed,
+                    null,
+                    conflictGeneration,
+                    isAtomic,
+                    bucketKeys,
+                    dataKeys
+                  );
                 }
                 return this.storeAndSliceFeed(
                   currentHost,
@@ -500,13 +502,15 @@ export class FeedManager {
 
         if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
           if (conditional.fromFallback) {
-            // Packaged fallback: display without overwriting a newer cache or setting a 48h TTL
-            const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
-            if (newer) {
-              return newer;
-            }
-            this.updateServicesFromFeed(conditional.feed);
-            return conditional.feed;
+            return this.useFallbackFeed(
+              currentHost,
+              conditional.feed,
+              snapshotFeed,
+              capturedGeneration,
+              isAtomic,
+              bucketKeys,
+              dataKeys
+            );
           }
           return this.storeAndSliceFeed(
             currentHost,
@@ -574,6 +578,65 @@ export class FeedManager {
     return null;
   }
 
+  /**
+   * GitHub was unreachable and the worker returned the packaged feed. Cache the result for
+   * CONFIG.fallbackCacheDuration so later pages don't each wait out the retry backoff: keep the
+   * stale remote feed when there is one (migration clears the cache on every upgrade, so it is
+   * always newer than the packaged copy), otherwise cache the packaged feed. Both commits are
+   * generation-checked, so neither can overwrite a feed another tab just fetched or revive a
+   * cleared cache.
+   */
+  private async useFallbackFeed(
+    currentHost: string,
+    packaged: FeedData,
+    staleFeed: FeedData | null,
+    expectedGeneration: number,
+    isAtomic: boolean,
+    bucketKeys: readonly string[],
+    dataKeys: readonly string[]
+  ): Promise<FeedData> {
+    // Backdate feedTime so the entry counts as fresh for fallbackCacheDuration only
+    const feedTime = Date.now() - CONFIG.cacheDuration + CONFIG.fallbackCacheDuration;
+
+    if (!staleFeed) {
+      return this.storeAndSliceFeed(
+        currentHost,
+        packaged,
+        null,
+        expectedGeneration,
+        isAtomic,
+        bucketKeys,
+        dataKeys,
+        feedTime
+      );
+    }
+
+    let committed = false;
+    try {
+      const commit = await storageCommitFeedCache(
+        this.storage,
+        STORAGE_KEYS.feedGeneration,
+        expectedGeneration,
+        { [STORAGE_KEYS.feedTime]: feedTime }
+      );
+      committed = commit.committed;
+    } catch {
+      // Unknown outcome: handled like a conflict below
+    }
+    if (committed) {
+      this.updateServicesFromFeed(staleFeed);
+      return staleFeed;
+    }
+
+    // The stale feed may have been cleared meanwhile; never show it then
+    const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
+    if (newer) {
+      return newer;
+    }
+    this.updateServicesFromFeed(packaged);
+    return packaged;
+  }
+
   private async storeAndSliceFeed(
     currentHost: string,
     feed: FeedData,
@@ -581,11 +644,18 @@ export class FeedManager {
     expectedGeneration: number | null,
     isAtomic: boolean,
     bucketKeys: readonly string[],
-    dataKeys: readonly string[]
+    dataKeys: readonly string[],
+    feedTime = Date.now()
   ): Promise<FeedData> {
     if (isAtomic) {
       const buckets = partitionMerchantsByBucket(feed.merchants);
-      const status = await this.commitShardedFeed(feed, buckets, etag, expectedGeneration);
+      const status = await this.commitShardedFeed(
+        feed,
+        buckets,
+        etag,
+        expectedGeneration,
+        feedTime
+      );
 
       if (status !== "committed") {
         const newer = await this.readFreshHostFeed(isAtomic, bucketKeys, dataKeys);
@@ -615,7 +685,7 @@ export class FeedManager {
         expectedGeneration,
         {
           [STORAGE_KEYS.feedData]: feed,
-          [STORAGE_KEYS.feedTime]: Date.now(),
+          [STORAGE_KEYS.feedTime]: feedTime,
           [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),
           [STORAGE_KEYS.feedEtag]: normalizedEtag,
         }
@@ -665,7 +735,8 @@ export class FeedManager {
     data: FeedData,
     buckets: Record<string, Merchant>[],
     etag: string | null = null,
-    expectedGeneration: number | null = null
+    expectedGeneration: number | null = null,
+    feedTime = Date.now()
   ): Promise<"committed" | "conflict" | "error"> {
     if (!supportsAtomicBatch(this.storage)) {
       await this.cacheMonolithicFeed(data);
@@ -675,7 +746,7 @@ export class FeedManager {
       const hosts = data.merchants ? Object.keys(data.merchants) : [];
       const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
       const items: Record<string, unknown> = {
-        [STORAGE_KEYS.feedTime]: Date.now(),
+        [STORAGE_KEYS.feedTime]: feedTime,
         [STORAGE_KEYS.feedServices]: data.services ?? {},
         [STORAGE_KEYS.hostBloom]: buildHostBloom(hosts),
         [STORAGE_KEYS.hostIndex]: serializeHostIndex(hosts),

@@ -8,6 +8,7 @@ export const CONFIG = {
   feedUrl:
     "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
   cacheDuration: 48 * 60 * 60 * 1000, // 48 hours
+  fallbackCacheDuration: 60 * 60 * 1000, // 1 hour: how often to retry GitHub while it is unreachable
   messageDuration: 10 * 60 * 1000, // 10 minutes
   pageVisitsBeforeCooldown: 3, // Start cooldown after this many page visits per site
   maxRetries: 5,

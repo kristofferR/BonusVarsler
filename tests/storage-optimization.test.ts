@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import {
   ALL_FEED_BUCKET_KEYS,
+  CONFIG,
   CURRENT_VERSION,
   FEED_BUCKET_COUNT,
   LEGACY_KEYS,
@@ -1457,7 +1458,7 @@ describe("options.js storage keys & batching hygiene", () => {
     expect(coherent?.services?.trumf?.name).toBe("Trumf V4");
   });
 
-  test("packaged fallback feed is displayed without caching for 48 hours and late 304 after clear retries unconditionally", async () => {
+  test("packaged fallback is cached for 1 hour (stale remote feed preferred) and late 304 after clear retries unconditionally", async () => {
     const { adapter, store, stats, resetStats } = createInstrumentedStorage();
     const v1Feed: FeedData = {
       services: { trumf: { id: "trumf", name: "Trumf" } },
@@ -1480,7 +1481,8 @@ describe("options.js storage keys & batching hygiene", () => {
       },
     };
 
-    // 1. Packaged fallback (fromFallback: true) must NOT write a 48h feedTime or buckets
+    // 1. Packaged fallback (GitHub unreachable) is cached, but expires after 1 hour, not 48
+    let fallbackFetches = 0;
     const fallbackManager = new FeedManager(adapter, {
       async fetchJSON<T>() {
         return null as T | null;
@@ -1489,6 +1491,7 @@ describe("options.js storage keys & batching hygiene", () => {
         return v1Feed as T;
       },
       async fetchFeedConditional<T>() {
+        fallbackFetches++;
         return { notModified: false, feed: v1Feed as T, etag: null, fromFallback: true };
       },
       async checkUrlBlocked() {
@@ -1497,8 +1500,41 @@ describe("options.js storage keys & batching hygiene", () => {
     });
     const fallbackResult = await fallbackManager.getFeedForHost("komplett.no");
     expect(fallbackResult?.merchants["komplett.no"]?.name).toBe("Komplett V1");
-    expect(stats.setManyCalls).toBe(0);
-    expect(store.get(STORAGE_KEYS.feedTime)).toBeUndefined();
+    const expiresIn = (store.get(STORAGE_KEYS.feedTime) as number) + CONFIG.cacheDuration - Date.now();
+    expect(expiresIn).toBeGreaterThan(CONFIG.fallbackCacheDuration - 5_000);
+    expect(expiresIn).toBeLessThanOrEqual(CONFIG.fallbackCacheDuration);
+    expect(store.get(STORAGE_KEYS.hostBloom)).toBeDefined();
+    expect(store.get(STORAGE_KEYS.feedEtag)).toBeNull();
+    // The next page reuses it instead of waiting out the retry backoff again
+    await fallbackManager.getFeedForHost("komplett.no");
+    expect(fallbackFetches).toBe(1);
+
+    // A stale remote feed is kept (newer than the packaged copy), with the same 1-hour expiry
+    const staleSeed = new FeedManager(adapter, {
+      async fetchJSON<T>() {
+        return null as T | null;
+      },
+      async fetchFeed<T>() {
+        return freshFeed as T;
+      },
+      async fetchFeedConditional<T>() {
+        return { notModified: false, feed: freshFeed as T, etag: '"remote"' };
+      },
+      async checkUrlBlocked() {
+        return false;
+      },
+    });
+    await fallbackManager.clearCache();
+    await staleSeed.getFeedForHost("komplett.no");
+    store.set(STORAGE_KEYS.feedTime, Date.now() - 49 * 60 * 60 * 1000);
+    const staleResult = await fallbackManager.getFeedForHost("komplett.no");
+    expect(staleResult?.merchants["komplett.no"]?.name).toBe("Komplett Fresh");
+    expect(store.get(STORAGE_KEYS.feedEtag)).toBe('"remote"');
+    const staleExpiresIn =
+      (store.get(STORAGE_KEYS.feedTime) as number) + CONFIG.cacheDuration - Date.now();
+    expect(staleExpiresIn).toBeLessThanOrEqual(CONFIG.fallbackCacheDuration);
+    expect(staleExpiresIn).toBeGreaterThan(CONFIG.fallbackCacheDuration - 5_000);
+    await fallbackManager.clearCache();
 
     // 2. Late 304 after cache clear retries unconditionally instead of returning cleared entry
     const seedMgr = new FeedManager(adapter, {

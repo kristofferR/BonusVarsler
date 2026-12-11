@@ -270,8 +270,8 @@ async function fetchFeedResult(etag) {
     return remoteResult;
   }
 
-  // Fallback: bundled feed packaged with the extension (marked so callers display
-  // it without overwriting a newer cache or deferring remote refresh for 48 hours)
+  // Fallback: bundled feed packaged with the extension (marked so callers cache it for
+  // an hour instead of 48, and keep a stale remote feed over it)
   const bundled = await fetchBundledFallback();
   return { feed: bundled, etag: null, fromFallback: true };
 }
