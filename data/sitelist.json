@@ -167,15 +167,15 @@
           "cashbackDescription": "3,1 %"
         },
         {
+          "serviceId": "remember",
+          "urlName": "kitchn",
+          "cashbackDescription": "4%"
+        },
+        {
           "serviceId": "sas",
           "urlName": "01896312-734c-72c1-9980-4a5923b4462d",
           "cashbackDescription": "15 poeng / 100 kr",
           "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kitchn-norge/01896312-734c-72c1-9980-4a5923b4462d"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "kitchn",
-          "cashbackDescription": "4%"
         },
         {
           "serviceId": "spenn",
@@ -214,50 +214,6 @@
           "serviceId": "spenn",
           "urlName": "be1ca9d0-3b34-4689-8896-58b2d687eaef",
           "cashbackDescription": "5 Spenn / 10 kr"
-        }
-      ]
-    },
-    "bakerenogkokken.no": {
-      "hostName": "bakerenogkokken.no",
-      "name": "Bakeren og Kokken",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "bakeren-og-kokken-trumf",
-          "cashbackDescription": "3,1 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "bakeren-og-kokken",
-          "cashbackDescription": "4%"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01896309-7c76-7237-921c-5ddc4d54199c",
-          "cashbackDescription": "15 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/bagaren-och-kocken/01896309-7c76-7237-921c-5ddc4d54199c"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "b1741948-3bda-43b7-bbd1-709539ccc163",
-          "cashbackDescription": "1,9 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.miinto.no": {
-      "hostName": "www.miinto.no",
-      "name": "Miinto",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "trumfsmiinto",
-          "cashbackDescription": "10,1 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01896308-a975-7164-aa9c-41b2ec9d89e2",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/miinto/01896308-a975-7164-aa9c-41b2ec9d89e2"
         }
       ]
     },
@@ -310,6 +266,50 @@
         }
       ]
     },
+    "bakerenogkokken.no": {
+      "hostName": "bakerenogkokken.no",
+      "name": "Bakeren og Kokken",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "bakeren-og-kokken-trumf",
+          "cashbackDescription": "3,1 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "bakeren-og-kokken",
+          "cashbackDescription": "4%"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01896309-7c76-7237-921c-5ddc4d54199c",
+          "cashbackDescription": "15 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/bagaren-och-kocken/01896309-7c76-7237-921c-5ddc4d54199c"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "b1741948-3bda-43b7-bbd1-709539ccc163",
+          "cashbackDescription": "1,9 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.miinto.no": {
+      "hostName": "www.miinto.no",
+      "name": "Miinto",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "trumfsmiinto",
+          "cashbackDescription": "10,1 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01896308-a975-7164-aa9c-41b2ec9d89e2",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/miinto/01896308-a975-7164-aa9c-41b2ec9d89e2"
+        }
+      ]
+    },
     "www.radissonhotels.com": {
       "hostName": "www.radissonhotels.com",
       "name": "Radisson Hotels",
@@ -318,6 +318,11 @@
           "serviceId": "trumf",
           "urlName": "trumfradissonhotels",
           "cashbackDescription": "6,2 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "radisson-hotel-group",
+          "cashbackDescription": "4%"
         },
         {
           "serviceId": "logbuy",
@@ -333,11 +338,6 @@
           "serviceId": "opra",
           "urlName": "radisson-hotels",
           "cashbackDescription": "Opptil 25 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "radisson-hotel-group",
-          "cashbackDescription": "4%"
         }
       ]
     },
@@ -699,34 +699,6 @@
         }
       ]
     },
-    "www.zooplus": {
-      "hostName": "www.zooplus",
-      "name": "Zooplus",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "zooplus",
-          "cashbackDescription": "Opptil 6,2 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "zooplus",
-          "cashbackDescription": "1-3%*",
-          "cashbackDetails": [
-            {
-              "value": 3,
-              "type": "PERCENTAGE",
-              "description": "i reward-rabatt för nye kunder."
-            },
-            {
-              "value": 1,
-              "type": "PERCENTAGE",
-              "description": "i reward-rabatt."
-            }
-          ]
-        }
-      ]
-    },
     "www.vakrevene.no": {
       "hostName": "www.vakrevene.no",
       "name": "Vakre Vene",
@@ -760,6 +732,34 @@
         }
       ]
     },
+    "www.zooplus": {
+      "hostName": "www.zooplus",
+      "name": "Zooplus",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "zooplus",
+          "cashbackDescription": "Opptil 6,2 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "zooplus",
+          "cashbackDescription": "1-3%*",
+          "cashbackDetails": [
+            {
+              "value": 3,
+              "type": "PERCENTAGE",
+              "description": "i reward-rabatt för nye kunder."
+            },
+            {
+              "value": 1,
+              "type": "PERCENTAGE",
+              "description": "i reward-rabatt."
+            }
+          ]
+        }
+      ]
+    },
     "nelly.com": {
       "hostName": "nelly.com",
       "name": "Nelly",
@@ -785,6 +785,23 @@
           "serviceId": "spenn",
           "urlName": "b5a8a660-7208-4068-bd62-b125e3ca87f2",
           "cashbackDescription": "1,9 Spenn / 10 kr"
+        }
+      ]
+    },
+    "fredrikoglouisa.no": {
+      "hostName": "fredrikoglouisa.no",
+      "name": "Fredrik & Louisa",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "fredrik-and-louisa-trumf",
+          "cashbackDescription": "2,3 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630f-988a-7145-9c0d-dd28f5592414",
+          "cashbackDescription": "10 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/fredrik-louisa/0189630f-988a-7145-9c0d-dd28f5592414"
         }
       ]
     },
@@ -829,23 +846,6 @@
           "serviceId": "spenn",
           "urlName": "be4ab6ad-9e7f-46cd-98c1-c4943a37b2ad",
           "cashbackDescription": "1,9 Spenn / 10 kr"
-        }
-      ]
-    },
-    "fredrikoglouisa.no": {
-      "hostName": "fredrikoglouisa.no",
-      "name": "Fredrik & Louisa",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "fredrik-and-louisa-trumf",
-          "cashbackDescription": "2,3 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630f-988a-7145-9c0d-dd28f5592414",
-          "cashbackDescription": "10 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/fredrik-louisa/0189630f-988a-7145-9c0d-dd28f5592414"
         }
       ]
     },
@@ -1048,39 +1048,6 @@
         }
       ]
     },
-    "www.stormberg.com": {
-      "hostName": "www.stormberg.com",
-      "name": "Stormberg",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "stormberg-trumf",
-          "cashbackDescription": "5 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "stormberg",
-          "cashbackDescription": "8%"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01896308-9574-7200-98c1-2eb995cc8de0",
-          "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/stormberg/01896308-9574-7200-98c1-2eb995cc8de0",
-          "matchPathPrefix": "/no"
-        },
-        {
-          "serviceId": "opra",
-          "urlName": "stormberg",
-          "cashbackDescription": "15 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "089ca2a8-a330-4564-8224-af5f77b529b7",
-          "cashbackDescription": "3,1 Spenn / 10 kr"
-        }
-      ]
-    },
     "vetzoo.no": {
       "hostName": "vetzoo.no",
       "name": "VetZoo",
@@ -1137,6 +1104,39 @@
           "serviceId": "opra",
           "urlName": "framsport",
           "cashbackDescription": "20 %"
+        }
+      ]
+    },
+    "www.stormberg.com": {
+      "hostName": "www.stormberg.com",
+      "name": "Stormberg",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "stormberg-trumf",
+          "cashbackDescription": "5 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "stormberg",
+          "cashbackDescription": "8%"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01896308-9574-7200-98c1-2eb995cc8de0",
+          "cashbackDescription": "50 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/stormberg/01896308-9574-7200-98c1-2eb995cc8de0",
+          "matchPathPrefix": "/no"
+        },
+        {
+          "serviceId": "opra",
+          "urlName": "stormberg",
+          "cashbackDescription": "15 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "089ca2a8-a330-4564-8224-af5f77b529b7",
+          "cashbackDescription": "3,1 Spenn / 10 kr"
         }
       ]
     },
@@ -1269,37 +1269,6 @@
         }
       ]
     },
-    "www.nytelse.no": {
-      "hostName": "www.nytelse.no",
-      "name": "Nytelse",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "nytelse-trumf",
-          "cashbackDescription": "Opptil 35,4 %"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "22461",
-          "cashbackDescription": "15 - 25 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "nytelse-no",
-          "cashbackDescription": "9,5 %"
-        },
-        {
-          "serviceId": "opra",
-          "urlName": "nytelse",
-          "cashbackDescription": "30 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "9093755c-514c-47b9-b3b5-f8f9ecd92a77",
-          "cashbackDescription": "7,2 Spenn / 10 kr"
-        }
-      ]
-    },
     "www.floyd.no": {
       "hostName": "www.floyd.no",
       "name": "Floyd",
@@ -1335,6 +1304,37 @@
           "serviceId": "spenn",
           "urlName": "43d27756-e926-4902-910e-ca6b6ba53907",
           "cashbackDescription": "2,9 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.nytelse.no": {
+      "hostName": "www.nytelse.no",
+      "name": "Nytelse",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "nytelse-trumf",
+          "cashbackDescription": "Opptil 35,4 %"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "22461",
+          "cashbackDescription": "15 - 25 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "nytelse-no",
+          "cashbackDescription": "9,5 %"
+        },
+        {
+          "serviceId": "opra",
+          "urlName": "nytelse",
+          "cashbackDescription": "30 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "9093755c-514c-47b9-b3b5-f8f9ecd92a77",
+          "cashbackDescription": "7,2 Spenn / 10 kr"
         }
       ]
     },
@@ -1414,23 +1414,6 @@
         }
       ]
     },
-    "www.loepeshop.no": {
-      "hostName": "www.loepeshop.no",
-      "name": "Løpeshop",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "lopeshop-trumf",
-          "cashbackDescription": "2,3 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01a08fd2-1819-70b7-81f3-9f75698f9f77",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/lopeshop/01a08fd2-1819-70b7-81f3-9f75698f9f77"
-        }
-      ]
-    },
     "www.sportmann.no": {
       "hostName": "www.sportmann.no",
       "name": "Sportmann",
@@ -1448,35 +1431,20 @@
         }
       ]
     },
-    "www.lampegiganten.no": {
-      "hostName": "www.lampegiganten.no",
-      "name": "Lampegiganten",
+    "www.loepeshop.no": {
+      "hostName": "www.loepeshop.no",
+      "name": "Løpeshop",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "trumflampegiganten",
-          "cashbackDescription": "7,8 %"
+          "urlName": "lopeshop-trumf",
+          "cashbackDescription": "2,3 %"
         },
         {
           "serviceId": "sas",
-          "urlName": "01896309-a6d3-70f0-b920-314a0de651aa",
+          "urlName": "01a08fd2-1819-70b7-81f3-9f75698f9f77",
           "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/lampegiganten/01896309-a6d3-70f0-b920-314a0de651aa"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "20469",
-          "cashbackDescription": "10 - 15 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "lampegiganten",
-          "cashbackDescription": "7,6 %"
-        },
-        {
-          "serviceId": "opra",
-          "urlName": "lampegiganten",
-          "cashbackDescription": "15 %"
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/lopeshop/01a08fd2-1819-70b7-81f3-9f75698f9f77"
         }
       ]
     },
@@ -1510,6 +1478,38 @@
           "serviceId": "opra",
           "urlName": "vertical-playground",
           "cashbackDescription": "Opptil 30 %"
+        }
+      ]
+    },
+    "www.lampegiganten.no": {
+      "hostName": "www.lampegiganten.no",
+      "name": "Lampegiganten",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "trumflampegiganten",
+          "cashbackDescription": "7,8 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01896309-a6d3-70f0-b920-314a0de651aa",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/lampegiganten/01896309-a6d3-70f0-b920-314a0de651aa"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "20469",
+          "cashbackDescription": "10 - 15 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "lampegiganten",
+          "cashbackDescription": "7,6 %"
+        },
+        {
+          "serviceId": "opra",
+          "urlName": "lampegiganten",
+          "cashbackDescription": "15 %"
         }
       ]
     },
@@ -1644,6 +1644,33 @@
         }
       ]
     },
+    "www.polarnopyret.no": {
+      "hostName": "www.polarnopyret.no",
+      "name": "Polarn O. Pyret",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "trumfpolarn-o-pyretno",
+          "cashbackDescription": "6,2 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630a-4f00-71b4-b13a-6a93082439a9",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/polarnopyret/0189630a-4f00-71b4-b13a-6a93082439a9"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "polarn-o-pyret",
+          "cashbackDescription": "7,6 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "0fc80a4f-4099-4e09-8b8a-8cb164a141d8",
+          "cashbackDescription": "3,8 Spenn / 10 kr"
+        }
+      ]
+    },
     "www.bubbleroom.no": {
       "hostName": "www.bubbleroom.no",
       "name": "Bubbleroom",
@@ -1695,33 +1722,6 @@
           "serviceId": "spenn",
           "urlName": "a624d67b-4a79-465e-bec5-1d8141a32960",
           "cashbackDescription": "2,4 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.polarnopyret.no": {
-      "hostName": "www.polarnopyret.no",
-      "name": "Polarn O. Pyret",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "trumfpolarn-o-pyretno",
-          "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630a-4f00-71b4-b13a-6a93082439a9",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/polarnopyret/0189630a-4f00-71b4-b13a-6a93082439a9"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "polarn-o-pyret",
-          "cashbackDescription": "7,6 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "0fc80a4f-4099-4e09-8b8a-8cb164a141d8",
-          "cashbackDescription": "3,8 Spenn / 10 kr"
         }
       ]
     },
@@ -1886,17 +1886,6 @@
         }
       ]
     },
-    "www.trip.com": {
-      "hostName": "www.trip.com",
-      "name": "Trip",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "trip-trumf",
-          "cashbackDescription": "Opptil 4,2 %"
-        }
-      ]
-    },
     "www.teknikmagasinet.no": {
       "hostName": "www.teknikmagasinet.no",
       "name": "Teknikmagasinet",
@@ -1913,19 +1902,14 @@
         }
       ]
     },
-    "www.babystore.no": {
-      "hostName": "www.babystore.no",
-      "name": "Babyshop",
+    "www.trip.com": {
+      "hostName": "www.trip.com",
+      "name": "Trip",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "babyshop-trumf",
-          "cashbackDescription": "2,3 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "babyshop",
-          "cashbackDescription": "6%"
+          "urlName": "trip-trumf",
+          "cashbackDescription": "Opptil 4,2 %"
         }
       ]
     },
@@ -1939,14 +1923,30 @@
           "cashbackDescription": "4,6 %"
         },
         {
+          "serviceId": "remember",
+          "urlName": "jakt--friluft",
+          "cashbackDescription": "6%"
+        },
+        {
           "serviceId": "sas",
           "urlName": "01896310-3933-7051-a2d0-a041a003871e",
           "cashbackDescription": "25 poeng / 100 kr",
           "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/jakt-friluft/01896310-3933-7051-a2d0-a041a003871e"
+        }
+      ]
+    },
+    "www.babystore.no": {
+      "hostName": "www.babystore.no",
+      "name": "Babyshop",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "babyshop-trumf",
+          "cashbackDescription": "2,3 %"
         },
         {
           "serviceId": "remember",
-          "urlName": "jakt--friluft",
+          "urlName": "babyshop",
           "cashbackDescription": "6%"
         }
       ]
@@ -1970,6 +1970,88 @@
           "serviceId": "spenn",
           "urlName": "7690f317-6847-4c25-b056-971ce52fdfda",
           "cashbackDescription": "5,8 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.philips-hue.com": {
+      "hostName": "www.philips-hue.com",
+      "name": "Philips Hue",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "philips-hue-trumf",
+          "cashbackDescription": "5,4 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "philips-hue",
+          "cashbackDescription": "7%"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "018ee1d2-896a-729f-932c-e9664dc0c907",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/philips-hue/018ee1d2-896a-729f-932c-e9664dc0c907",
+          "matchPathPrefix": "/no-no"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "philips-hue-no-aff",
+          "cashbackDescription": "6,7 %"
+        }
+      ]
+    },
+    "kinogavekort.no": {
+      "hostName": "kinogavekort.no",
+      "name": "kinogavekort",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "kinogavekort-trumf",
+          "cashbackDescription": "8,5 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "kinogavekort.no",
+          "cashbackDescription": "25 kr"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630f-e2f4-70f8-9e96-f69763665520",
+          "cashbackDescription": "75 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kinogavekort/0189630f-e2f4-70f8-9e96-f69763665520"
+        },
+        {
+          "serviceId": "dnb",
+          "urlName": "",
+          "cashbackDescription": "10%",
+          "code": "DNB3254"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "21387",
+          "cashbackDescription": "10 - 40 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "kinogavekort-no",
+          "cashbackDescription": "7,6 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "1e868aed-10ea-4aca-96d2-e1ffef2cee3c",
+          "cashbackDescription": "7,2 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.nor-way.no": {
+      "hostName": "www.nor-way.no",
+      "name": "NOR-WAY Bussekspress",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "nor-way-bussekspress-trumf",
+          "cashbackDescription": "2,8 %"
         }
       ]
     },
@@ -2017,74 +2099,42 @@
         }
       ]
     },
-    "www.philips-hue.com": {
-      "hostName": "www.philips-hue.com",
-      "name": "Philips Hue",
+    "www.hellyhansen.com": {
+      "hostName": "www.hellyhansen.com",
+      "name": "Helly Hansen",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "philips-hue-trumf",
-          "cashbackDescription": "5,4 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "philips-hue",
-          "cashbackDescription": "7%"
+          "urlName": "helly-hansen-trumf",
+          "cashbackDescription": "Opptil 6,2 %"
         },
         {
           "serviceId": "sas",
-          "urlName": "018ee1d2-896a-729f-932c-e9664dc0c907",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/philips-hue/018ee1d2-896a-729f-932c-e9664dc0c907",
-          "matchPathPrefix": "/no-no"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "philips-hue-no-aff",
-          "cashbackDescription": "6,7 %"
-        }
-      ]
-    },
-    "www.nor-way.no": {
-      "hostName": "www.nor-way.no",
-      "name": "NOR-WAY Bussekspress",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "nor-way-bussekspress-trumf",
-          "cashbackDescription": "2,8 %"
-        }
-      ]
-    },
-    "comforth.no": {
-      "hostName": "comforth.no",
-      "name": "Comforth Scandinavia",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "comforth-scandinavia-trumf",
-          "cashbackDescription": "15,6 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01896312-2b46-7190-8308-27d42e9778ca",
+          "urlName": "018d5538-6322-73d4-bba1-fead8cf1eb29",
           "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/comforth-scandinavia/01896312-2b46-7190-8308-27d42e9778ca"
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/helly-hansen/018d5538-6322-73d4-bba1-fead8cf1eb29",
+          "matchPathPrefix": "/no_no"
+        },
+        {
+          "serviceId": "dnb",
+          "urlName": "",
+          "cashbackDescription": "10%",
+          "code": "DNB3254"
         },
         {
           "serviceId": "logbuy",
-          "urlName": "21142",
+          "urlName": "22183",
           "cashbackDescription": "15 %"
         },
         {
-          "serviceId": "spareborsen",
-          "urlName": "comforth-scandinavia",
-          "cashbackDescription": "19 %"
+          "serviceId": "opra",
+          "urlName": "helly-hansen",
+          "cashbackDescription": "20 %"
         },
         {
           "serviceId": "spenn",
-          "urlName": "e43c8d13-6a1d-42ed-ba47-45fc4510f4fb",
-          "cashbackDescription": "12 Spenn / 10 kr"
+          "urlName": "22b23b13-8dd7-41f0-987b-727d7a5bc02c",
+          "cashbackDescription": "Opptil 4,8 Spenn / 10 kr"
         }
       ]
     },
@@ -2125,85 +2175,35 @@
         }
       ]
     },
-    "www.hellyhansen.com": {
-      "hostName": "www.hellyhansen.com",
-      "name": "Helly Hansen",
+    "comforth.no": {
+      "hostName": "comforth.no",
+      "name": "Comforth Scandinavia",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "helly-hansen-trumf",
-          "cashbackDescription": "Opptil 6,2 %"
+          "urlName": "comforth-scandinavia-trumf",
+          "cashbackDescription": "15,6 %"
         },
         {
           "serviceId": "sas",
-          "urlName": "018d5538-6322-73d4-bba1-fead8cf1eb29",
+          "urlName": "01896312-2b46-7190-8308-27d42e9778ca",
           "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/helly-hansen/018d5538-6322-73d4-bba1-fead8cf1eb29",
-          "matchPathPrefix": "/no_no"
-        },
-        {
-          "serviceId": "dnb",
-          "urlName": "",
-          "cashbackDescription": "10%",
-          "code": "DNB3254"
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/comforth-scandinavia/01896312-2b46-7190-8308-27d42e9778ca"
         },
         {
           "serviceId": "logbuy",
-          "urlName": "22183",
+          "urlName": "21142",
           "cashbackDescription": "15 %"
         },
         {
-          "serviceId": "opra",
-          "urlName": "helly-hansen",
-          "cashbackDescription": "20 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "22b23b13-8dd7-41f0-987b-727d7a5bc02c",
-          "cashbackDescription": "Opptil 4,8 Spenn / 10 kr"
-        }
-      ]
-    },
-    "kinogavekort.no": {
-      "hostName": "kinogavekort.no",
-      "name": "kinogavekort",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "kinogavekort-trumf",
-          "cashbackDescription": "8,5 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "kinogavekort.no",
-          "cashbackDescription": "25 kr"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630f-e2f4-70f8-9e96-f69763665520",
-          "cashbackDescription": "75 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kinogavekort/0189630f-e2f4-70f8-9e96-f69763665520"
-        },
-        {
-          "serviceId": "dnb",
-          "urlName": "",
-          "cashbackDescription": "10%",
-          "code": "DNB3254"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "21387",
-          "cashbackDescription": "10 - 40 %"
-        },
-        {
           "serviceId": "spareborsen",
-          "urlName": "kinogavekort-no",
-          "cashbackDescription": "7,6 %"
+          "urlName": "comforth-scandinavia",
+          "cashbackDescription": "19 %"
         },
         {
           "serviceId": "spenn",
-          "urlName": "1e868aed-10ea-4aca-96d2-e1ffef2cee3c",
-          "cashbackDescription": "7,2 Spenn / 10 kr"
+          "urlName": "e43c8d13-6a1d-42ed-ba47-45fc4510f4fb",
+          "cashbackDescription": "12 Spenn / 10 kr"
         }
       ]
     },
@@ -2260,6 +2260,17 @@
         }
       ]
     },
+    "www.aimn.com": {
+      "hostName": "www.aimn.com",
+      "name": "AIM'N",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "aimn-trumf",
+          "cashbackDescription": "7,8 %"
+        }
+      ]
+    },
     "bad.no": {
       "hostName": "bad.no",
       "name": "Bad.no",
@@ -2279,17 +2290,6 @@
           "serviceId": "spenn",
           "urlName": "5cce324e-76e8-4b34-9628-bea81ccd3e64",
           "cashbackDescription": "3,1 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.aimn.com": {
-      "hostName": "www.aimn.com",
-      "name": "AIM'N",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "aimn-trumf",
-          "cashbackDescription": "7,8 %"
         }
       ]
     },
@@ -2317,6 +2317,28 @@
           "serviceId": "opra",
           "urlName": "zoo",
           "cashbackDescription": "10 - 12 %"
+        }
+      ]
+    },
+    "tonnesen1937.no": {
+      "hostName": "tonnesen1937.no",
+      "name": "Tønnesen",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "tonnesen-trumf",
+          "cashbackDescription": "5,4 %"
+        }
+      ]
+    },
+    "www.disneyplus.com": {
+      "hostName": "www.disneyplus.com",
+      "name": "Disney+",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "disney-trumfa",
+          "cashbackDescription": "195 kr"
         }
       ]
     },
@@ -2353,28 +2375,6 @@
         }
       ]
     },
-    "www.disneyplus.com": {
-      "hostName": "www.disneyplus.com",
-      "name": "Disney+",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "disney-trumfa",
-          "cashbackDescription": "195 kr"
-        }
-      ]
-    },
-    "tonnesen1937.no": {
-      "hostName": "tonnesen1937.no",
-      "name": "Tønnesen",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "tonnesen-trumf",
-          "cashbackDescription": "5,4 %"
-        }
-      ]
-    },
     "www.makeupmekka.com": {
       "hostName": "www.makeupmekka.com",
       "name": "Makeup Mekka",
@@ -2389,66 +2389,6 @@
           "urlName": "0197a72c-6e7d-7200-b949-a127880137d2",
           "cashbackDescription": "25 poeng / 100 kr",
           "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/makeup-mekka/0197a72c-6e7d-7200-b949-a127880137d2"
-        }
-      ]
-    },
-    "www.treningspartner.no": {
-      "hostName": "www.treningspartner.no",
-      "name": "Treningspartner",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "trumftreningspartner",
-          "cashbackDescription": "6,2 %"
-        }
-      ]
-    },
-    "www.kost1.no": {
-      "hostName": "www.kost1.no",
-      "name": "Kost1",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "kost1-trumf",
-          "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "019f374b-74f0-73aa-82f5-e11c748d36c2",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kost1/019f374b-74f0-73aa-82f5-e11c748d36c2"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "kost1",
-          "cashbackDescription": "7,6 %"
-        }
-      ]
-    },
-    "www.kondomeriet.no": {
-      "hostName": "www.kondomeriet.no",
-      "name": "Kondomeriet",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "kondomeriet-trumf",
-          "cashbackDescription": "Opptil 11,7 %"
-        },
-        {
-          "serviceId": "dnb",
-          "urlName": "",
-          "cashbackDescription": "10%",
-          "code": "DNB3254"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "22460",
-          "cashbackDescription": "15 - 25 %"
-        },
-        {
-          "serviceId": "opra",
-          "urlName": "kondomeriet",
-          "cashbackDescription": "20 %"
         }
       ]
     },
@@ -2506,6 +2446,39 @@
         }
       ]
     },
+    "www.treningspartner.no": {
+      "hostName": "www.treningspartner.no",
+      "name": "Treningspartner",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "trumftreningspartner",
+          "cashbackDescription": "6,2 %"
+        }
+      ]
+    },
+    "www.kost1.no": {
+      "hostName": "www.kost1.no",
+      "name": "Kost1",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "kost1-trumf",
+          "cashbackDescription": "6,2 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "019f374b-74f0-73aa-82f5-e11c748d36c2",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kost1/019f374b-74f0-73aa-82f5-e11c748d36c2"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "kost1",
+          "cashbackDescription": "7,6 %"
+        }
+      ]
+    },
     "www.lappeliten.no": {
       "hostName": "www.lappeliten.no",
       "name": "Lappeliten",
@@ -2514,6 +2487,33 @@
           "serviceId": "trumf",
           "urlName": "lappeliten-trumf",
           "cashbackDescription": "12,4 %"
+        }
+      ]
+    },
+    "www.kondomeriet.no": {
+      "hostName": "www.kondomeriet.no",
+      "name": "Kondomeriet",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "kondomeriet-trumf",
+          "cashbackDescription": "Opptil 11,7 %"
+        },
+        {
+          "serviceId": "dnb",
+          "urlName": "",
+          "cashbackDescription": "10%",
+          "code": "DNB3254"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "22460",
+          "cashbackDescription": "15 - 25 %"
+        },
+        {
+          "serviceId": "opra",
+          "urlName": "kondomeriet",
+          "cashbackDescription": "20 %"
         }
       ]
     },
@@ -2544,22 +2544,6 @@
         }
       ]
     },
-    "www.bonprix.no": {
-      "hostName": "www.bonprix.no",
-      "name": "Bonprix",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "bonprix-trumf",
-          "cashbackDescription": "7,8 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "bonprix",
-          "cashbackDescription": "6,7 %"
-        }
-      ]
-    },
     "www.batteriexperten.com": {
       "hostName": "www.batteriexperten.com",
       "name": "Batteriexperten",
@@ -2585,6 +2569,22 @@
           "serviceId": "spenn",
           "urlName": "3585529c-ff6d-408c-861a-66c15abef36d",
           "cashbackDescription": "4,8 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.bonprix.no": {
+      "hostName": "www.bonprix.no",
+      "name": "Bonprix",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "bonprix-trumf",
+          "cashbackDescription": "7,8 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "bonprix",
+          "cashbackDescription": "6,7 %"
         }
       ]
     },
@@ -2765,6 +2765,17 @@
         }
       ]
     },
+    "www.primevideo.com": {
+      "hostName": "www.primevideo.com",
+      "name": "Prime Video",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "prime-video-trumf",
+          "cashbackDescription": "25 kr"
+        }
+      ]
+    },
     "vikingfootwear.com": {
       "hostName": "vikingfootwear.com",
       "name": "Viking Footwear",
@@ -2789,39 +2800,6 @@
           "urlName": "1bd16862-bac1-456b-8d80-e86186f95527",
           "cashbackDescription": "3,8 Spenn / 10 kr",
           "matchPathPrefix": "/no-NO"
-        }
-      ]
-    },
-    "www.primevideo.com": {
-      "hostName": "www.primevideo.com",
-      "name": "Prime Video",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "prime-video-trumf",
-          "cashbackDescription": "25 kr"
-        }
-      ]
-    },
-    "www.urverket.no": {
-      "hostName": "www.urverket.no",
-      "name": "Urverket",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "urverket-trumf",
-          "cashbackDescription": "3,1 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630b-f7b0-73db-a7c0-55cf9e666fa5",
-          "cashbackDescription": "20 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/urverket.no/0189630b-f7b0-73db-a7c0-55cf9e666fa5"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "cc47c4b1-f0df-47f8-9428-24268633b825",
-          "cashbackDescription": "Opptil 3,8 Spenn / 10 kr"
         }
       ]
     },
@@ -2856,6 +2834,50 @@
         }
       ]
     },
+    "www.urverket.no": {
+      "hostName": "www.urverket.no",
+      "name": "Urverket",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "urverket-trumf",
+          "cashbackDescription": "3,1 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630b-f7b0-73db-a7c0-55cf9e666fa5",
+          "cashbackDescription": "20 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/urverket.no/0189630b-f7b0-73db-a7c0-55cf9e666fa5"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "cc47c4b1-f0df-47f8-9428-24268633b825",
+          "cashbackDescription": "Opptil 3,8 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.skogstadsport.no": {
+      "hostName": "www.skogstadsport.no",
+      "name": "Skogstad Sport",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "skogstad-sport-trumf",
+          "cashbackDescription": "5,4 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0191bc6a-8a5f-72c5-9a44-119d164df38e",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/skogstad-sport/0191bc6a-8a5f-72c5-9a44-119d164df38e"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "skogstad-sport",
+          "cashbackDescription": "6,7 %"
+        }
+      ]
+    },
     "babysjarm.no": {
       "hostName": "babysjarm.no",
       "name": "Babysjarm",
@@ -2879,28 +2901,6 @@
           "serviceId": "spenn",
           "urlName": "7e9a932d-1a68-42e7-981a-0f8f1ea7dcd2",
           "cashbackDescription": "7,2 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.skogstadsport.no": {
-      "hostName": "www.skogstadsport.no",
-      "name": "Skogstad Sport",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "skogstad-sport-trumf",
-          "cashbackDescription": "5,4 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0191bc6a-8a5f-72c5-9a44-119d164df38e",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/skogstad-sport/0191bc6a-8a5f-72c5-9a44-119d164df38e"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "skogstad-sport",
-          "cashbackDescription": "6,7 %"
         }
       ]
     },
@@ -2968,6 +2968,22 @@
         }
       ]
     },
+    "www.lufthansa.com": {
+      "hostName": "www.lufthansa.com",
+      "name": "Lufthansa",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "lufthansa-trumf1",
+          "cashbackDescription": "1,1 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "lufthansa",
+          "cashbackDescription": "1.5%"
+        }
+      ]
+    },
     "www.homeroom.no": {
       "hostName": "www.homeroom.no",
       "name": "homeroom",
@@ -3002,22 +3018,6 @@
           "serviceId": "spenn",
           "urlName": "aa1b8068-f95b-49e3-bb26-9cd469be1cde",
           "cashbackDescription": "Opptil 3,4 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.lufthansa.com": {
-      "hostName": "www.lufthansa.com",
-      "name": "Lufthansa",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "lufthansa-trumf1",
-          "cashbackDescription": "1,1 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "lufthansa",
-          "cashbackDescription": "1.5%"
         }
       ]
     },
@@ -3060,55 +3060,6 @@
         }
       ]
     },
-    "www.smartphoto.no": {
-      "hostName": "www.smartphoto.no",
-      "name": "Smartphoto",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "smartphoto-trumf",
-          "cashbackDescription": "Opptil 9,3 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630d-6184-73b8-af87-07c88542f28c",
-          "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/smartphoto-se/0189630d-6184-73b8-af87-07c88542f28c"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "smartphoto",
-          "cashbackDescription": "4,8 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "b8bae7a1-0c92-4775-96e0-4e52e8a2aa24",
-          "cashbackDescription": "Opptil 8,2 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.dyrekassen.no": {
-      "hostName": "www.dyrekassen.no",
-      "name": "Dyrekassen",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "dyrekassen-trumf",
-          "cashbackDescription": "Opptil 6,2 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "019eb5c9-49c4-701b-826f-3e4d45f62b43",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/dyrekassen/019eb5c9-49c4-701b-826f-3e4d45f62b43"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "22150",
-          "cashbackDescription": "10 %"
-        }
-      ]
-    },
     "www.bjornborg.com": {
       "hostName": "www.bjornborg.com",
       "name": "Björn Borg",
@@ -3142,6 +3093,55 @@
         }
       ]
     },
+    "www.dyrekassen.no": {
+      "hostName": "www.dyrekassen.no",
+      "name": "Dyrekassen",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "dyrekassen-trumf",
+          "cashbackDescription": "Opptil 6,2 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "019eb5c9-49c4-701b-826f-3e4d45f62b43",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/dyrekassen/019eb5c9-49c4-701b-826f-3e4d45f62b43"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "22150",
+          "cashbackDescription": "10 %"
+        }
+      ]
+    },
+    "www.smartphoto.no": {
+      "hostName": "www.smartphoto.no",
+      "name": "Smartphoto",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "smartphoto-trumf",
+          "cashbackDescription": "Opptil 9,3 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630d-6184-73b8-af87-07c88542f28c",
+          "cashbackDescription": "50 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/smartphoto-se/0189630d-6184-73b8-af87-07c88542f28c"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "smartphoto",
+          "cashbackDescription": "4,8 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "b8bae7a1-0c92-4775-96e0-4e52e8a2aa24",
+          "cashbackDescription": "Opptil 8,2 Spenn / 10 kr"
+        }
+      ]
+    },
     "www.vistaprint.no": {
       "hostName": "www.vistaprint.no",
       "name": "Vistaprint",
@@ -3167,6 +3167,28 @@
               "description": "i reward rabatt ved kjøp for nye kunder"
             }
           ]
+        }
+      ]
+    },
+    "youwish.no": {
+      "hostName": "youwish.no",
+      "name": "YouWish",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "youwish",
+          "cashbackDescription": "9,9 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630d-090d-71ba-a708-cc740649c2f0",
+          "cashbackDescription": "50 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/youwish/0189630d-090d-71ba-a708-cc740649c2f0"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "youwish",
+          "cashbackDescription": "7,6 %"
         }
       ]
     },
@@ -3225,28 +3247,6 @@
         }
       ]
     },
-    "youwish.no": {
-      "hostName": "youwish.no",
-      "name": "YouWish",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "youwish",
-          "cashbackDescription": "9,9 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630d-090d-71ba-a708-cc740649c2f0",
-          "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/youwish/0189630d-090d-71ba-a708-cc740649c2f0"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "youwish",
-          "cashbackDescription": "7,6 %"
-        }
-      ]
-    },
     "bagbrokers.no": {
       "hostName": "bagbrokers.no",
       "name": "BagBrokers",
@@ -3266,33 +3266,6 @@
           "serviceId": "logbuy",
           "urlName": "22428",
           "cashbackDescription": "10 %"
-        }
-      ]
-    },
-    "shop.electrolux.no": {
-      "hostName": "shop.electrolux.no",
-      "name": "Electrolux Reservedeler og Tilbehør",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "electrolux-reservedeler-og-tilbehor-trumf",
-          "cashbackDescription": "7,8 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01896311-41e5-71ce-a786-88cf89a16243",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/electrolux-spares-accessories/01896311-41e5-71ce-a786-88cf89a16243"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "electrolux-aftermarket",
-          "cashbackDescription": "3,8 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "e54a0842-684f-423a-a52d-e7468f8c954c",
-          "cashbackDescription": "Opptil 4,8 Spenn / 10 kr"
         }
       ]
     },
@@ -3340,6 +3313,33 @@
         }
       ]
     },
+    "shop.electrolux.no": {
+      "hostName": "shop.electrolux.no",
+      "name": "Electrolux Reservedeler og Tilbehør",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "electrolux-reservedeler-og-tilbehor-trumf",
+          "cashbackDescription": "7,8 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01896311-41e5-71ce-a786-88cf89a16243",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/electrolux-spares-accessories/01896311-41e5-71ce-a786-88cf89a16243"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "electrolux-aftermarket",
+          "cashbackDescription": "3,8 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "e54a0842-684f-423a-a52d-e7468f8c954c",
+          "cashbackDescription": "Opptil 4,8 Spenn / 10 kr"
+        }
+      ]
+    },
     "www.budget.no": {
       "hostName": "www.budget.no",
       "name": "Budget",
@@ -3378,6 +3378,28 @@
         }
       ]
     },
+    "www.strim.no": {
+      "hostName": "www.strim.no",
+      "name": "Strim",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "strim-trumf",
+          "cashbackDescription": "270 kr"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "018abc11-7a28-71e0-bc8a-9e9617c71d80",
+          "cashbackDescription": "500 poeng som ny kunde",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/strim/018abc11-7a28-71e0-bc8a-9e9617c71d80"
+        },
+        {
+          "serviceId": "obos",
+          "urlName": "strim",
+          "cashbackDescription": ""
+        }
+      ]
+    },
     "www.lexingtoncompany.com": {
       "hostName": "www.lexingtoncompany.com",
       "name": "Lexington",
@@ -3399,25 +3421,21 @@
         }
       ]
     },
-    "www.strim.no": {
-      "hostName": "www.strim.no",
-      "name": "Strim",
+    "www.edblad.com": {
+      "hostName": "www.edblad.com",
+      "name": "Edblad",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "strim-trumf",
-          "cashbackDescription": "270 kr"
+          "urlName": "edblad-trumf",
+          "cashbackDescription": "6,2 %"
         },
         {
           "serviceId": "sas",
-          "urlName": "018abc11-7a28-71e0-bc8a-9e9617c71d80",
-          "cashbackDescription": "500 poeng som ny kunde",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/strim/018abc11-7a28-71e0-bc8a-9e9617c71d80"
-        },
-        {
-          "serviceId": "obos",
-          "urlName": "strim",
-          "cashbackDescription": ""
+          "urlName": "01a20df0-33ec-7153-8d4a-9cb900822a96",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/edblad/01a20df0-33ec-7153-8d4a-9cb900822a96",
+          "matchPathPrefix": "/nb-no"
         }
       ]
     },
@@ -3474,51 +3492,6 @@
         }
       ]
     },
-    "www.slikkepott.no": {
-      "hostName": "www.slikkepott.no",
-      "name": "Slikkepott",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "slikkepott-trumf",
-          "cashbackDescription": "Opptil 6,2 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01896308-cbba-717c-b38b-bcf4e27a3d91",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/slikkepott/01896308-cbba-717c-b38b-bcf4e27a3d91"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "slikkepott",
-          "cashbackDescription": "7,6 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "596d12f4-45af-4371-9e71-f9170eef5ba1",
-          "cashbackDescription": "Opptil 3,8 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.edblad.com": {
-      "hostName": "www.edblad.com",
-      "name": "Edblad",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "edblad-trumf",
-          "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01a20df0-33ec-7153-8d4a-9cb900822a96",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/edblad/01a20df0-33ec-7153-8d4a-9cb900822a96",
-          "matchPathPrefix": "/nb-no"
-        }
-      ]
-    },
     "www.kaercher.com": {
       "hostName": "www.kaercher.com",
       "name": "Kärcher",
@@ -3566,6 +3539,33 @@
           "serviceId": "trumf",
           "urlName": "moniker-trumf",
           "cashbackDescription": "6,2 %"
+        }
+      ]
+    },
+    "www.slikkepott.no": {
+      "hostName": "www.slikkepott.no",
+      "name": "Slikkepott",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "slikkepott-trumf",
+          "cashbackDescription": "Opptil 6,2 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01896308-cbba-717c-b38b-bcf4e27a3d91",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/slikkepott/01896308-cbba-717c-b38b-bcf4e27a3d91"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "slikkepott",
+          "cashbackDescription": "7,6 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "596d12f4-45af-4371-9e71-f9170eef5ba1",
+          "cashbackDescription": "Opptil 3,8 Spenn / 10 kr"
         }
       ]
     },
@@ -3682,6 +3682,59 @@
         }
       ]
     },
+    "www.autoeurope.no": {
+      "hostName": "www.autoeurope.no",
+      "name": "Auto Europe no",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "auto-europe-notrumf",
+          "cashbackDescription": "4,6 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "auto-europe",
+          "cashbackDescription": "5,7 %"
+        }
+      ]
+    },
+    "www.kinoklubb.no": {
+      "hostName": "www.kinoklubb.no",
+      "name": "Kinoklubben",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "kinoklubben-trumf",
+          "cashbackDescription": "60 kr"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "kinoklubb.no",
+          "cashbackDescription": "50 kr"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630f-6485-7344-8ba0-244ec2bc7db7",
+          "cashbackDescription": "250 poeng som ny kunde",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kinoklubb/0189630f-6485-7344-8ba0-244ec2bc7db7"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "21387",
+          "cashbackDescription": "10 - 40 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "kinoklubb-no",
+          "cashbackDescription": "40 kr"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "c9c75d8c-858a-44e1-8101-92b3a6f46d05",
+          "cashbackDescription": "300 Spenn (12 måneders abonnement)"
+        }
+      ]
+    },
     "xn--smungene-b0a.no": {
       "hostName": "xn--smungene-b0a.no",
       "name": "Småungene",
@@ -3700,22 +3753,6 @@
           "serviceId": "spenn",
           "urlName": "b506b1dd-f5c2-410d-8dbc-c622f7fc4fc3",
           "cashbackDescription": "3,8 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.autoeurope.no": {
-      "hostName": "www.autoeurope.no",
-      "name": "Auto Europe no",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "auto-europe-notrumf",
-          "cashbackDescription": "4,6 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "auto-europe",
-          "cashbackDescription": "5,7 %"
         }
       ]
     },
@@ -3746,64 +3783,6 @@
         }
       ]
     },
-    "drommerom.no": {
-      "hostName": "drommerom.no",
-      "name": "Drømmerom",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "drommerom-trumf",
-          "cashbackDescription": "5,4 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "drommerom",
-          "cashbackDescription": "7,1 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "80b2a8bc-4233-472a-b761-5aaefaea3014",
-          "cashbackDescription": "4,6 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.kinoklubb.no": {
-      "hostName": "www.kinoklubb.no",
-      "name": "Kinoklubben",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "kinoklubben-trumf",
-          "cashbackDescription": "60 kr"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630f-6485-7344-8ba0-244ec2bc7db7",
-          "cashbackDescription": "250 poeng som ny kunde",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kinoklubb/0189630f-6485-7344-8ba0-244ec2bc7db7"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "21387",
-          "cashbackDescription": "10 - 40 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "kinoklubb-no",
-          "cashbackDescription": "40 kr"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "kinoklubb.no",
-          "cashbackDescription": "50 kr"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "c9c75d8c-858a-44e1-8101-92b3a6f46d05",
-          "cashbackDescription": "300 Spenn (12 måneders abonnement)"
-        }
-      ]
-    },
     "www.ilovedogs.no": {
       "hostName": "www.ilovedogs.no",
       "name": "I Love Dogs",
@@ -3831,19 +3810,24 @@
         }
       ]
     },
-    "no.match.com": {
-      "hostName": "no.match.com",
-      "name": "Match.com",
+    "drommerom.no": {
+      "hostName": "drommerom.no",
+      "name": "Drømmerom",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "match-trumf",
-          "cashbackDescription": "15,6 %"
+          "urlName": "drommerom-trumf",
+          "cashbackDescription": "5,4 %"
         },
         {
-          "serviceId": "remember",
-          "urlName": "match.com",
-          "cashbackDescription": "350 kr"
+          "serviceId": "spareborsen",
+          "urlName": "drommerom",
+          "cashbackDescription": "7,1 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "80b2a8bc-4233-472a-b761-5aaefaea3014",
+          "cashbackDescription": "4,6 Spenn / 10 kr"
         }
       ]
     },
@@ -3886,6 +3870,24 @@
         }
       ]
     },
+    "www.tigerofsweden.com": {
+      "hostName": "www.tigerofsweden.com",
+      "name": "Tiger of Sweden",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "tiger-of-sweden-trumf",
+          "cashbackDescription": "7,8 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01a1b100-4c8c-7358-8d63-3a43843e3d2c",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/tiger-of-sweden/01a1b100-4c8c-7358-8d63-3a43843e3d2c",
+          "matchPathPrefix": "/no/en/home"
+        }
+      ]
+    },
     "watery.no": {
       "hostName": "watery.no",
       "name": "Watery",
@@ -3903,21 +3905,19 @@
         }
       ]
     },
-    "www.tigerofsweden.com": {
-      "hostName": "www.tigerofsweden.com",
-      "name": "Tiger of Sweden",
+    "no.match.com": {
+      "hostName": "no.match.com",
+      "name": "Match.com",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "tiger-of-sweden-trumf",
-          "cashbackDescription": "7,8 %"
+          "urlName": "match-trumf",
+          "cashbackDescription": "15,6 %"
         },
         {
-          "serviceId": "sas",
-          "urlName": "01a1b100-4c8c-7358-8d63-3a43843e3d2c",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/tiger-of-sweden/01a1b100-4c8c-7358-8d63-3a43843e3d2c",
-          "matchPathPrefix": "/no/en/home"
+          "serviceId": "remember",
+          "urlName": "match.com",
+          "cashbackDescription": "350 kr"
         }
       ]
     },
@@ -4001,34 +4001,6 @@
         }
       ]
     },
-    "www.emp-shop.no": {
-      "hostName": "www.emp-shop.no",
-      "name": "EMP",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "emp-trumf",
-          "cashbackDescription": "Opptil 5,4 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "emp",
-          "cashbackDescription": "4-7%*",
-          "cashbackDetails": [
-            {
-              "value": 7,
-              "type": "PERCENTAGE",
-              "description": "i reward-rabatt for nye kunder"
-            },
-            {
-              "value": 4,
-              "type": "PERCENTAGE",
-              "description": "i reward-rabatt på bestillingen din"
-            }
-          ]
-        }
-      ]
-    },
     "www.lenovo.com": {
       "hostName": "www.lenovo.com",
       "name": "Lenovo",
@@ -4057,6 +4029,62 @@
         }
       ]
     },
+    "www.backeigrensen.no": {
+      "hostName": "www.backeigrensen.no",
+      "name": "Backe i Grensen",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "backe-i-grensen-trumf",
+          "cashbackDescription": "4,6 %"
+        }
+      ]
+    },
+    "www.emp-shop.no": {
+      "hostName": "www.emp-shop.no",
+      "name": "EMP",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "emp-trumf",
+          "cashbackDescription": "Opptil 5,4 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "emp",
+          "cashbackDescription": "4-7%*",
+          "cashbackDetails": [
+            {
+              "value": 7,
+              "type": "PERCENTAGE",
+              "description": "i reward-rabatt for nye kunder"
+            },
+            {
+              "value": 4,
+              "type": "PERCENTAGE",
+              "description": "i reward-rabatt på bestillingen din"
+            }
+          ]
+        }
+      ]
+    },
+    "beckmann.no": {
+      "hostName": "beckmann.no",
+      "name": "Beckmann",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "beckmann-trumf",
+          "cashbackDescription": "6,2 %"
+        },
+        {
+          "serviceId": "dnb",
+          "urlName": "",
+          "cashbackDescription": "10%",
+          "code": "DNB3254"
+        }
+      ]
+    },
     "www.gonordiccruiseline.no": {
       "hostName": "www.gonordiccruiseline.no",
       "name": "Go Nordic Cruiseline",
@@ -4081,34 +4109,6 @@
           "serviceId": "spareborsen",
           "urlName": "go-nordic-cruiseline",
           "cashbackDescription": "5,5 %"
-        }
-      ]
-    },
-    "www.backeigrensen.no": {
-      "hostName": "www.backeigrensen.no",
-      "name": "Backe i Grensen",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "backe-i-grensen-trumf",
-          "cashbackDescription": "4,6 %"
-        }
-      ]
-    },
-    "beckmann.no": {
-      "hostName": "beckmann.no",
-      "name": "Beckmann",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "beckmann-trumf",
-          "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "dnb",
-          "urlName": "",
-          "cashbackDescription": "10%",
-          "code": "DNB3254"
         }
       ]
     },
@@ -4235,25 +4235,14 @@
         }
       ]
     },
-    "www.vidaxl.no": {
-      "hostName": "www.vidaxl.no",
-      "name": "VidaXL",
+    "www.asics.com": {
+      "hostName": "www.asics.com",
+      "name": "ASICS",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "vidaxl-trumf2",
-          "cashbackDescription": "3,9 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01896309-1356-70ef-9d7f-f03e87d2ee25",
-          "cashbackDescription": "10 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/vida-xl-se/01896309-1356-70ef-9d7f-f03e87d2ee25"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "vidaxl",
-          "cashbackDescription": "6,7 %"
+          "urlName": "asics-trumf",
+          "cashbackDescription": "3,1 %"
         }
       ]
     },
@@ -4340,6 +4329,28 @@
         }
       ]
     },
+    "www.vidaxl.no": {
+      "hostName": "www.vidaxl.no",
+      "name": "VidaXL",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "vidaxl-trumf2",
+          "cashbackDescription": "3,9 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "01896309-1356-70ef-9d7f-f03e87d2ee25",
+          "cashbackDescription": "10 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/vida-xl-se/01896309-1356-70ef-9d7f-f03e87d2ee25"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "vidaxl",
+          "cashbackDescription": "6,7 %"
+        }
+      ]
+    },
     "www.autodude.no": {
       "hostName": "www.autodude.no",
       "name": "Autodude",
@@ -4377,30 +4388,14 @@
         }
       ]
     },
-    "www.asics.com": {
-      "hostName": "www.asics.com",
-      "name": "ASICS",
+    "loveholidays.com": {
+      "hostName": "loveholidays.com",
+      "name": "weloveholidays",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "asics-trumf",
-          "cashbackDescription": "3,1 %"
-        }
-      ]
-    },
-    "www.fyrklovern.com": {
-      "hostName": "www.fyrklovern.com",
-      "name": "Fyrklövern",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "fyrklovern-trumf",
+          "urlName": "weloveholidays-trumf",
           "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "fyrklovern",
-          "cashbackDescription": "9,5 %"
         }
       ]
     },
@@ -4420,14 +4415,19 @@
         }
       ]
     },
-    "loveholidays.com": {
-      "hostName": "loveholidays.com",
-      "name": "weloveholidays",
+    "www.fyrklovern.com": {
+      "hostName": "www.fyrklovern.com",
+      "name": "Fyrklövern",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "weloveholidays-trumf",
+          "urlName": "fyrklovern-trumf",
           "cashbackDescription": "6,2 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "fyrklovern",
+          "cashbackDescription": "9,5 %"
         }
       ]
     },
@@ -4454,6 +4454,60 @@
           "serviceId": "spenn",
           "urlName": "68660d71-62d0-4753-b0a5-5f0065fe2f15",
           "cashbackDescription": "4,8 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.beautymall.no": {
+      "hostName": "www.beautymall.no",
+      "name": "Beauty Mall",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "beauty-mall",
+          "cashbackDescription": "5,4 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "beauty-mall",
+          "cashbackDescription": "6,7 %"
+        }
+      ]
+    },
+    "www.kajakk-fritid.no": {
+      "hostName": "www.kajakk-fritid.no",
+      "name": "Kajakk og Fritid",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "kajakk-og-fritid-trumf",
+          "cashbackDescription": "2,3 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0192e744-9c9e-713b-abd2-3982d9fba326",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kajakk-og-fritid/0192e744-9c9e-713b-abd2-3982d9fba326"
+        }
+      ]
+    },
+    "hudprodukter.no": {
+      "hostName": "hudprodukter.no",
+      "name": "Hudprodukter",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "hudprodukter",
+          "cashbackDescription": "6,2 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "hudprodukter",
+          "cashbackDescription": "7,6 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "b01d359f-fcbd-4a66-8912-62af37c0e9bd",
+          "cashbackDescription": "3,8 Spenn / 10 kr"
         }
       ]
     },
@@ -4484,60 +4538,6 @@
         }
       ]
     },
-    "www.beautymall.no": {
-      "hostName": "www.beautymall.no",
-      "name": "Beauty Mall",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "beauty-mall",
-          "cashbackDescription": "5,4 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "beauty-mall",
-          "cashbackDescription": "6,7 %"
-        }
-      ]
-    },
-    "hudprodukter.no": {
-      "hostName": "hudprodukter.no",
-      "name": "Hudprodukter",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "hudprodukter",
-          "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "hudprodukter",
-          "cashbackDescription": "7,6 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "b01d359f-fcbd-4a66-8912-62af37c0e9bd",
-          "cashbackDescription": "3,8 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.kajakk-fritid.no": {
-      "hostName": "www.kajakk-fritid.no",
-      "name": "Kajakk og Fritid",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "kajakk-og-fritid-trumf",
-          "cashbackDescription": "2,3 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0192e744-9c9e-713b-abd2-3982d9fba326",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/kajakk-og-fritid/0192e744-9c9e-713b-abd2-3982d9fba326"
-        }
-      ]
-    },
     "www.haglofs.com": {
       "hostName": "www.haglofs.com",
       "name": "Haglöfs",
@@ -4565,6 +4565,49 @@
         }
       ]
     },
+    "monikerman.no": {
+      "hostName": "monikerman.no",
+      "name": "Moniker Man",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "moniker-man-trumf",
+          "cashbackDescription": "6,2 %"
+        }
+      ]
+    },
+    "www.nordicprint.no": {
+      "hostName": "www.nordicprint.no",
+      "name": "Nordic Print",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "nordic-print-trumf",
+          "cashbackDescription": "15,6 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "nordicprint",
+          "cashbackDescription": "20%"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630f-e7ef-728b-81eb-be251fef4eb5",
+          "cashbackDescription": "50 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/nordic-print/0189630f-e7ef-728b-81eb-be251fef4eb5"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "nordicprint",
+          "cashbackDescription": "19 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "649a81e1-c970-4894-a9d4-53da5d5b336c",
+          "cashbackDescription": "9,6 Spenn / 10 kr"
+        }
+      ]
+    },
     "shop.aeg.no": {
       "hostName": "shop.aeg.no",
       "name": "AEG Reservedeler og Tilbehør",
@@ -4583,6 +4626,17 @@
           "serviceId": "spenn",
           "urlName": "28651855-2dee-44c5-bf77-03eb8c03788d",
           "cashbackDescription": "Opptil 4,8 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.ebay.com": {
+      "hostName": "www.ebay.com",
+      "name": "eBay",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "ebay-trumfno",
+          "cashbackDescription": "1 %"
         }
       ]
     },
@@ -4608,46 +4662,14 @@
         }
       ]
     },
-    "www.nordicprint.no": {
-      "hostName": "www.nordicprint.no",
-      "name": "Nordic Print",
+    "www.avast.com": {
+      "hostName": "www.avast.com",
+      "name": "AVAST Software",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "nordic-print-trumf",
-          "cashbackDescription": "15,6 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630f-e7ef-728b-81eb-be251fef4eb5",
-          "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/nordic-print/0189630f-e7ef-728b-81eb-be251fef4eb5"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "nordicprint",
-          "cashbackDescription": "19 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "nordicprint",
-          "cashbackDescription": "20%"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "649a81e1-c970-4894-a9d4-53da5d5b336c",
-          "cashbackDescription": "9,6 Spenn / 10 kr"
-        }
-      ]
-    },
-    "monikerman.no": {
-      "hostName": "monikerman.no",
-      "name": "Moniker Man",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "moniker-man-trumf",
-          "cashbackDescription": "6,2 %"
+          "urlName": "avast-software-trumf",
+          "cashbackDescription": "23,4 %"
         }
       ]
     },
@@ -4683,42 +4705,41 @@
         }
       ]
     },
-    "www.ebay.com": {
-      "hostName": "www.ebay.com",
-      "name": "eBay",
+    "www.smartasaker.no": {
+      "hostName": "www.smartasaker.no",
+      "name": "SmartaSaker",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "ebay-trumfno",
-          "cashbackDescription": "1 %"
+          "urlName": "smartasaker-trumf",
+          "cashbackDescription": "7,8 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "smartasaker",
+          "cashbackDescription": "7,6 %"
         }
       ]
     },
-    "www.myprotein.no": {
-      "hostName": "www.myprotein.no",
-      "name": "Myprotein",
+    "www.jlindeberg.com": {
+      "hostName": "www.jlindeberg.com",
+      "name": "J.Lindeberg",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "myprotein-trumf",
-          "cashbackDescription": "6,2 %"
+          "urlName": "jlindeberg-trumf",
+          "cashbackDescription": "4,6 %"
         },
         {
           "serviceId": "sas",
-          "urlName": "01896308-cd5b-7382-ab36-46aedea6f50d",
+          "urlName": "019363db-290f-7080-8385-8759d1562ff1",
           "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/myprotein/01896308-cd5b-7382-ab36-46aedea6f50d"
-        }
-      ]
-    },
-    "www.avast.com": {
-      "hostName": "www.avast.com",
-      "name": "AVAST Software",
-      "offers": [
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/j-lindeberg/019363db-290f-7080-8385-8759d1562ff1"
+        },
         {
-          "serviceId": "trumf",
-          "urlName": "avast-software-trumf",
-          "cashbackDescription": "23,4 %"
+          "serviceId": "logbuy",
+          "urlName": "21839",
+          "cashbackDescription": "15 %"
         }
       ]
     },
@@ -4738,19 +4759,20 @@
         }
       ]
     },
-    "www.smartasaker.no": {
-      "hostName": "www.smartasaker.no",
-      "name": "SmartaSaker",
+    "www.myprotein.no": {
+      "hostName": "www.myprotein.no",
+      "name": "Myprotein",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "smartasaker-trumf",
-          "cashbackDescription": "7,8 %"
+          "urlName": "myprotein-trumf",
+          "cashbackDescription": "6,2 %"
         },
         {
-          "serviceId": "spareborsen",
-          "urlName": "smartasaker",
-          "cashbackDescription": "7,6 %"
+          "serviceId": "sas",
+          "urlName": "01896308-cd5b-7382-ab36-46aedea6f50d",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/myprotein/01896308-cd5b-7382-ab36-46aedea6f50d"
         }
       ]
     },
@@ -4786,66 +4808,6 @@
         }
       ]
     },
-    "www.ekstralys.no": {
-      "hostName": "www.ekstralys.no",
-      "name": "Ekstralys",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "trumfekstralys",
-          "cashbackDescription": "7 %"
-        },
-        {
-          "serviceId": "opra",
-          "urlName": "ekstralys",
-          "cashbackDescription": "20 %"
-        }
-      ]
-    },
-    "www.jlindeberg.com": {
-      "hostName": "www.jlindeberg.com",
-      "name": "J.Lindeberg",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "jlindeberg-trumf",
-          "cashbackDescription": "4,6 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "019363db-290f-7080-8385-8759d1562ff1",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/j-lindeberg/019363db-290f-7080-8385-8759d1562ff1"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "21839",
-          "cashbackDescription": "15 %"
-        }
-      ]
-    },
-    "www.interoptik.no": {
-      "hostName": "www.interoptik.no",
-      "name": "Interoptik",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "interoptik-trumf",
-          "cashbackDescription": "4,6 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "018abc11-d5a3-703e-9a0c-6abafb58d5f7",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/interoptik/018abc11-d5a3-703e-9a0c-6abafb58d5f7"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "c79157d7-3aac-47dc-8a3a-6c856c05e847",
-          "cashbackDescription": "3,8 Spenn / 10 kr"
-        }
-      ]
-    },
     "www.dekkonline.com": {
       "hostName": "www.dekkonline.com",
       "name": "dekkonline.com",
@@ -4873,6 +4835,72 @@
         }
       ]
     },
+    "www.ekstralys.no": {
+      "hostName": "www.ekstralys.no",
+      "name": "Ekstralys",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "trumfekstralys",
+          "cashbackDescription": "7 %"
+        },
+        {
+          "serviceId": "opra",
+          "urlName": "ekstralys",
+          "cashbackDescription": "20 %"
+        }
+      ]
+    },
+    "www.interoptik.no": {
+      "hostName": "www.interoptik.no",
+      "name": "Interoptik",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "interoptik-trumf",
+          "cashbackDescription": "4,6 %"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "018abc11-d5a3-703e-9a0c-6abafb58d5f7",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/interoptik/018abc11-d5a3-703e-9a0c-6abafb58d5f7"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "c79157d7-3aac-47dc-8a3a-6c856c05e847",
+          "cashbackDescription": "3,8 Spenn / 10 kr"
+        }
+      ]
+    },
+    "www.stigasports.com": {
+      "hostName": "www.stigasports.com",
+      "name": "STIGA Sports",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "stiga-sports-trumf",
+          "cashbackDescription": "7,8 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "stiga-sports",
+          "cashbackDescription": "10%"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630d-131c-72d8-a05d-bc63e8a266dd",
+          "cashbackDescription": "50 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/stiga-games/0189630d-131c-72d8-a05d-bc63e8a266dd",
+          "matchPathPrefix": "/no"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "21811",
+          "cashbackDescription": "20 %"
+        }
+      ]
+    },
     "sackit.no": {
       "hostName": "sackit.no",
       "name": "SACKit",
@@ -4881,22 +4909,6 @@
           "serviceId": "trumf",
           "urlName": "sackit-trumf",
           "cashbackDescription": "9,3 %"
-        }
-      ]
-    },
-    "www.yoursurprise.no": {
-      "hostName": "www.yoursurprise.no",
-      "name": "YourSurprise",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "yoursurprise-trumf",
-          "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "yoursurprise-no",
-          "cashbackDescription": "7,6 %"
         }
       ]
     },
@@ -4955,31 +4967,19 @@
         }
       ]
     },
-    "www.stigasports.com": {
-      "hostName": "www.stigasports.com",
-      "name": "STIGA Sports",
+    "www.yoursurprise.no": {
+      "hostName": "www.yoursurprise.no",
+      "name": "YourSurprise",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "stiga-sports-trumf",
-          "cashbackDescription": "7,8 %"
+          "urlName": "yoursurprise-trumf",
+          "cashbackDescription": "6,2 %"
         },
         {
-          "serviceId": "remember",
-          "urlName": "stiga-sports",
-          "cashbackDescription": "10%"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630d-131c-72d8-a05d-bc63e8a266dd",
-          "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/stiga-games/0189630d-131c-72d8-a05d-bc63e8a266dd",
-          "matchPathPrefix": "/no"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "21811",
-          "cashbackDescription": "20 %"
+          "serviceId": "spareborsen",
+          "urlName": "yoursurprise-no",
+          "cashbackDescription": "7,6 %"
         }
       ]
     },
@@ -5042,6 +5042,38 @@
         }
       ]
     },
+    "fabel.no": {
+      "hostName": "fabel.no",
+      "name": "Fabel",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "fabel-trumf",
+          "cashbackDescription": "75 kr"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "fabel",
+          "cashbackDescription": "45 kr"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "0189630f-ef16-7364-aef4-32a7e20009b8",
+          "cashbackDescription": "500 poeng som ny kunde",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/fabel/0189630f-ef16-7364-aef4-32a7e20009b8"
+        },
+        {
+          "serviceId": "naf",
+          "urlName": "fabel",
+          "cashbackDescription": "15 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "fabel",
+          "cashbackDescription": "36 kr"
+        }
+      ]
+    },
     "www.": {
       "hostName": "www.",
       "name": "MAXA",
@@ -5073,38 +5105,6 @@
           "serviceId": "logbuy",
           "urlName": "21735",
           "cashbackDescription": "Tilbud"
-        }
-      ]
-    },
-    "fabel.no": {
-      "hostName": "fabel.no",
-      "name": "Fabel",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "fabel-trumf",
-          "cashbackDescription": "75 kr"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "fabel",
-          "cashbackDescription": "45 kr"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "0189630f-ef16-7364-aef4-32a7e20009b8",
-          "cashbackDescription": "500 poeng som ny kunde",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/fabel/0189630f-ef16-7364-aef4-32a7e20009b8"
-        },
-        {
-          "serviceId": "naf",
-          "urlName": "fabel",
-          "cashbackDescription": "15 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "fabel",
-          "cashbackDescription": "36 kr"
         }
       ]
     },
@@ -5141,44 +5141,6 @@
         }
       ]
     },
-    "onyxcookware.no": {
-      "hostName": "onyxcookware.no",
-      "name": "ONYX Cookware",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "onyx-cookware-trumf",
-          "cashbackDescription": "4,6 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "01a04319-8c3e-70f1-80fb-7c2cdc036ea8",
-          "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/onyx-cookware/01a04319-8c3e-70f1-80fb-7c2cdc036ea8"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "e04c4bde-80ee-4a2b-89e6-fb9580cdee71",
-          "cashbackDescription": "7,2 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.foodstuff.no": {
-      "hostName": "www.foodstuff.no",
-      "name": "Foodstuff",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "foodstuff-trumf",
-          "cashbackDescription": "7,8 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "foodstuff-no",
-          "cashbackDescription": "9,5 %"
-        }
-      ]
-    },
     "store.acer.com": {
       "hostName": "store.acer.com",
       "name": "Acer",
@@ -5205,62 +5167,25 @@
         }
       ]
     },
-    "cestnormal.com": {
-      "hostName": "cestnormal.com",
-      "name": "C'est normal",
+    "onyxcookware.no": {
+      "hostName": "onyxcookware.no",
+      "name": "ONYX Cookware",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "cest-normal-trumf",
+          "urlName": "onyx-cookware-trumf",
           "cashbackDescription": "4,6 %"
         },
         {
-          "serviceId": "spenn",
-          "urlName": "39ede318-ad97-4831-9aae-2d5285756af1",
-          "cashbackDescription": "2,9 Spenn / 10 kr"
-        }
-      ]
-    },
-    "chicastore.no": {
-      "hostName": "chicastore.no",
-      "name": "Chicastore",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "chicastore-trumf",
-          "cashbackDescription": "6,2 %"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "chicastore-no",
-          "cashbackDescription": "5,7 %"
+          "serviceId": "sas",
+          "urlName": "01a04319-8c3e-70f1-80fb-7c2cdc036ea8",
+          "cashbackDescription": "50 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/onyx-cookware/01a04319-8c3e-70f1-80fb-7c2cdc036ea8"
         },
         {
           "serviceId": "spenn",
-          "urlName": "e6e28fbc-7bfc-490b-b083-0993a5a2e710",
-          "cashbackDescription": "3,8 Spenn / 10 kr"
-        }
-      ]
-    },
-    "www.farfetch.com": {
-      "hostName": "www.farfetch.com",
-      "name": "Farfetch",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "farfetch-trumf",
-          "cashbackDescription": "3,1 %"
-        }
-      ]
-    },
-    "outlet.asics.com": {
-      "hostName": "outlet.asics.com",
-      "name": "ASICS Outlet",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "asics-outlet-trumf",
-          "cashbackDescription": "2,3 %"
+          "urlName": "e04c4bde-80ee-4a2b-89e6-fb9580cdee71",
+          "cashbackDescription": "7,2 Spenn / 10 kr"
         }
       ]
     },
@@ -5285,6 +5210,81 @@
         }
       ]
     },
+    "www.foodstuff.no": {
+      "hostName": "www.foodstuff.no",
+      "name": "Foodstuff",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "foodstuff-trumf",
+          "cashbackDescription": "7,8 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "foodstuff-no",
+          "cashbackDescription": "9,5 %"
+        }
+      ]
+    },
+    "www.farfetch.com": {
+      "hostName": "www.farfetch.com",
+      "name": "Farfetch",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "farfetch-trumf",
+          "cashbackDescription": "3,1 %"
+        }
+      ]
+    },
+    "chicastore.no": {
+      "hostName": "chicastore.no",
+      "name": "Chicastore",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "chicastore-trumf",
+          "cashbackDescription": "6,2 %"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "chicastore-no",
+          "cashbackDescription": "5,7 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "e6e28fbc-7bfc-490b-b083-0993a5a2e710",
+          "cashbackDescription": "3,8 Spenn / 10 kr"
+        }
+      ]
+    },
+    "cestnormal.com": {
+      "hostName": "cestnormal.com",
+      "name": "C'est normal",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "cest-normal-trumf",
+          "cashbackDescription": "4,6 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "39ede318-ad97-4831-9aae-2d5285756af1",
+          "cashbackDescription": "2,9 Spenn / 10 kr"
+        }
+      ]
+    },
+    "outlet.asics.com": {
+      "hostName": "outlet.asics.com",
+      "name": "ASICS Outlet",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "asics-outlet-trumf",
+          "cashbackDescription": "2,3 %"
+        }
+      ]
+    },
     "www.e-wheels.no": {
       "hostName": "www.e-wheels.no",
       "name": "E-Wheels",
@@ -5299,17 +5299,6 @@
           "urlName": "01896310-1e04-7083-b83b-6a19deed1cf1",
           "cashbackDescription": "15 poeng / 100 kr",
           "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/e-wheels-2/01896310-1e04-7083-b83b-6a19deed1cf1"
-        }
-      ]
-    },
-    "www.superdrystore.no": {
-      "hostName": "www.superdrystore.no",
-      "name": "Superdry",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "trumfsuperdry-no",
-          "cashbackDescription": "4,6 %"
         }
       ]
     },
@@ -5339,6 +5328,17 @@
           "serviceId": "trumf",
           "urlName": "viator-trumf",
           "cashbackDescription": "3,1 %"
+        }
+      ]
+    },
+    "www.superdrystore.no": {
+      "hostName": "www.superdrystore.no",
+      "name": "Superdry",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "trumfsuperdry-no",
+          "cashbackDescription": "4,6 %"
         }
       ]
     },
@@ -5387,33 +5387,6 @@
         }
       ]
     },
-    "glowid.no": {
-      "hostName": "glowid.no",
-      "name": "GlowID",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "glowid-trumf",
-          "cashbackDescription": "7,8 %"
-        },
-        {
-          "serviceId": "sas",
-          "urlName": "019fcd29-9ce6-7071-9fba-2e9c939d55fb",
-          "cashbackDescription": "50 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/glowid/019fcd29-9ce6-7071-9fba-2e9c939d55fb"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "glowid",
-          "cashbackDescription": "9,5 %"
-        },
-        {
-          "serviceId": "spenn",
-          "urlName": "de4095c0-9f94-4a96-b3a0-1f6a15d1aefa",
-          "cashbackDescription": "4,8 Spenn / 10 kr"
-        }
-      ]
-    },
     "bemz.com": {
       "hostName": "bemz.com",
       "name": "Bemz",
@@ -5427,27 +5400,6 @@
           "serviceId": "spareborsen",
           "urlName": "bemz",
           "cashbackDescription": "7,6 %"
-        }
-      ]
-    },
-    "nextory.com": {
-      "hostName": "nextory.com",
-      "name": "Nextory",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "nextory-trumfs",
-          "cashbackDescription": "35 kr"
-        },
-        {
-          "serviceId": "logbuy",
-          "urlName": "20925",
-          "cashbackDescription": "Tilbud"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "nextory",
-          "cashbackDescription": "63 kr"
         }
       ]
     },
@@ -5494,30 +5446,30 @@
         }
       ]
     },
-    "www.husqvarna.com": {
-      "hostName": "www.husqvarna.com",
-      "name": "Husqvarna",
+    "glowid.no": {
+      "hostName": "glowid.no",
+      "name": "GlowID",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "husqvarna-trumf",
-          "cashbackDescription": "3,9 %"
-        },
-        {
-          "serviceId": "remember",
-          "urlName": "husqvarna",
-          "cashbackDescription": "4%"
+          "urlName": "glowid-trumf",
+          "cashbackDescription": "7,8 %"
         },
         {
           "serviceId": "sas",
-          "urlName": "019d713b-929f-7136-98ba-83fb547332ef",
-          "cashbackDescription": "25 poeng / 100 kr",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/husqvarna/019d713b-929f-7136-98ba-83fb547332ef"
+          "urlName": "019fcd29-9ce6-7071-9fba-2e9c939d55fb",
+          "cashbackDescription": "50 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/glowid/019fcd29-9ce6-7071-9fba-2e9c939d55fb"
         },
         {
-          "serviceId": "logbuy",
-          "urlName": "21207",
-          "cashbackDescription": "10 %"
+          "serviceId": "spareborsen",
+          "urlName": "glowid",
+          "cashbackDescription": "9,5 %"
+        },
+        {
+          "serviceId": "spenn",
+          "urlName": "de4095c0-9f94-4a96-b3a0-1f6a15d1aefa",
+          "cashbackDescription": "4,8 Spenn / 10 kr"
         }
       ]
     },
@@ -5548,30 +5500,24 @@
         }
       ]
     },
-    "www.osloskinlab.no": {
-      "hostName": "www.osloskinlab.no",
-      "name": "Oslo Skin Lab",
+    "www.p-lindberg.no": {
+      "hostName": "www.p-lindberg.no",
+      "name": "P.Lindberg",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "oslo-skin-lab",
-          "cashbackDescription": "5,4 %"
+          "urlName": "p-lindberg-trumf",
+          "cashbackDescription": "6,2 %"
         },
         {
-          "serviceId": "sas",
-          "urlName": "0189630d-de8e-70ab-86a4-6a9fa9db16c6",
-          "cashbackDescription": "500 poeng som ny kunde",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/oslo-skin-lab/0189630d-de8e-70ab-86a4-6a9fa9db16c6"
-        },
-        {
-          "serviceId": "spareborsen",
-          "urlName": "oslo-skinlab",
-          "cashbackDescription": "100 kr"
+          "serviceId": "remember",
+          "urlName": "p-lindberg",
+          "cashbackDescription": "8%"
         },
         {
           "serviceId": "spenn",
-          "urlName": "f30da96c-9b18-45c0-897f-7db8c8cd5b36",
-          "cashbackDescription": "1 200 Spenn"
+          "urlName": "6298dbaa-fa72-4c45-a5cb-ae91b7267027",
+          "cashbackDescription": "3,8 Spenn / 10 kr"
         }
       ]
     },
@@ -5623,40 +5569,62 @@
         }
       ]
     },
-    "www.p-lindberg.no": {
-      "hostName": "www.p-lindberg.no",
-      "name": "P.Lindberg",
+    "www.osloskinlab.no": {
+      "hostName": "www.osloskinlab.no",
+      "name": "Oslo Skin Lab",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "p-lindberg-trumf",
-          "cashbackDescription": "6,2 %"
+          "urlName": "oslo-skin-lab",
+          "cashbackDescription": "5,4 %"
         },
         {
-          "serviceId": "remember",
-          "urlName": "p-lindberg",
-          "cashbackDescription": "8%"
+          "serviceId": "sas",
+          "urlName": "0189630d-de8e-70ab-86a4-6a9fa9db16c6",
+          "cashbackDescription": "500 poeng som ny kunde",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/oslo-skin-lab/0189630d-de8e-70ab-86a4-6a9fa9db16c6"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "oslo-skinlab",
+          "cashbackDescription": "100 kr"
         },
         {
           "serviceId": "spenn",
-          "urlName": "6298dbaa-fa72-4c45-a5cb-ae91b7267027",
-          "cashbackDescription": "3,8 Spenn / 10 kr"
+          "urlName": "f30da96c-9b18-45c0-897f-7db8c8cd5b36",
+          "cashbackDescription": "1 200 Spenn"
         }
       ]
     },
-    "pyretosnackan.se": {
-      "hostName": "pyretosnackan.se",
-      "name": "Pyret og Snäckan",
+    "nextory.com": {
+      "hostName": "nextory.com",
+      "name": "Nextory",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "pyret-and-snackan-trumf",
-          "cashbackDescription": "3,1 %"
+          "urlName": "nextory-trumfs",
+          "cashbackDescription": "35 kr"
         },
         {
-          "serviceId": "remember",
-          "urlName": "pyret--snackan",
-          "cashbackDescription": "4%"
+          "serviceId": "logbuy",
+          "urlName": "20925",
+          "cashbackDescription": "Tilbud"
+        },
+        {
+          "serviceId": "spareborsen",
+          "urlName": "nextory",
+          "cashbackDescription": "63 kr"
+        }
+      ]
+    },
+    "www.hattehuset.no": {
+      "hostName": "www.hattehuset.no",
+      "name": "Hattehuset",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "hattehuset-trumf",
+          "cashbackDescription": "4,2 %"
         }
       ]
     },
@@ -5682,14 +5650,46 @@
         }
       ]
     },
-    "www.hattehuset.no": {
-      "hostName": "www.hattehuset.no",
-      "name": "Hattehuset",
+    "www.husqvarna.com": {
+      "hostName": "www.husqvarna.com",
+      "name": "Husqvarna",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "hattehuset-trumf",
-          "cashbackDescription": "4,2 %"
+          "urlName": "husqvarna-trumf",
+          "cashbackDescription": "3,9 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "husqvarna",
+          "cashbackDescription": "4%"
+        },
+        {
+          "serviceId": "sas",
+          "urlName": "019d713b-929f-7136-98ba-83fb547332ef",
+          "cashbackDescription": "25 poeng / 100 kr",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/husqvarna/019d713b-929f-7136-98ba-83fb547332ef"
+        },
+        {
+          "serviceId": "logbuy",
+          "urlName": "21207",
+          "cashbackDescription": "10 %"
+        }
+      ]
+    },
+    "pyretosnackan.se": {
+      "hostName": "pyretosnackan.se",
+      "name": "Pyret og Snäckan",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "pyret-and-snackan-trumf",
+          "cashbackDescription": "3,1 %"
+        },
+        {
+          "serviceId": "remember",
+          "urlName": "pyret--snackan",
+          "cashbackDescription": "4%"
         }
       ]
     },
@@ -5720,6 +5720,17 @@
         }
       ]
     },
+    "www.evoride.no": {
+      "hostName": "www.evoride.no",
+      "name": "Evoride",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "evoride-trumf",
+          "cashbackDescription": "7,8 %"
+        }
+      ]
+    },
     "www.vrbo.com": {
       "hostName": "www.vrbo.com",
       "name": "Vrbo",
@@ -5733,17 +5744,6 @@
           "serviceId": "remember",
           "urlName": "vrbo",
           "cashbackDescription": "2%"
-        }
-      ]
-    },
-    "inzpero.no": {
-      "hostName": "inzpero.no",
-      "name": "Inzpero",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "inzpero-trumf",
-          "cashbackDescription": "9,3 %"
         }
       ]
     },
@@ -5774,14 +5774,14 @@
         }
       ]
     },
-    "www.evoride.no": {
-      "hostName": "www.evoride.no",
-      "name": "Evoride",
+    "inzpero.no": {
+      "hostName": "inzpero.no",
+      "name": "Inzpero",
       "offers": [
         {
           "serviceId": "trumf",
-          "urlName": "evoride-trumf",
-          "cashbackDescription": "7,8 %"
+          "urlName": "inzpero-trumf",
+          "cashbackDescription": "9,3 %"
         }
       ]
     },
@@ -6000,6 +6000,17 @@
         }
       ]
     },
+    "www.clickandboat.com": {
+      "hostName": "www.clickandboat.com",
+      "name": "Click&Boat",
+      "offers": [
+        {
+          "serviceId": "trumf",
+          "urlName": "click-and-boat-trumf",
+          "cashbackDescription": "Opptil 4,6 %"
+        }
+      ]
+    },
     "pergolux.no": {
       "hostName": "pergolux.no",
       "name": "Pergolux",
@@ -6035,17 +6046,6 @@
           "serviceId": "trumf",
           "urlName": "holidu-trumf",
           "cashbackDescription": "3,9 %"
-        }
-      ]
-    },
-    "www.clickandboat.com": {
-      "hostName": "www.clickandboat.com",
-      "name": "Click&Boat",
-      "offers": [
-        {
-          "serviceId": "trumf",
-          "urlName": "click-and-boat-trumf",
-          "cashbackDescription": "Opptil 4,6 %"
         }
       ]
     },
@@ -8220,19 +8220,6 @@
         }
       ]
     },
-    "preview.disneyplus.com": {
-      "hostName": "preview.disneyplus.com",
-      "name": "Disney+",
-      "offers": [
-        {
-          "serviceId": "sas",
-          "urlName": "0189630f-3511-7083-a0a4-a815ddbbba38",
-          "cashbackDescription": "300 poeng som ny kunde",
-          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/disney+-1/0189630f-3511-7083-a0a4-a815ddbbba38",
-          "matchPathPrefix": "/no"
-        }
-      ]
-    },
     "www.prydligt.com": {
       "hostName": "www.prydligt.com",
       "name": "Prydligt",
@@ -8684,6 +8671,19 @@
           "cashbackDescription": "25 poeng / 100 kr",
           "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/object/01a27947-a496-7c7e-8615-ed05f821c658",
           "matchPathPrefix": "/no-no"
+        }
+      ]
+    },
+    "preview.disneyplus.com": {
+      "hostName": "preview.disneyplus.com",
+      "name": "Disney+",
+      "offers": [
+        {
+          "serviceId": "sas",
+          "urlName": "0189630f-3511-7083-a0a4-a815ddbbba38",
+          "cashbackDescription": "2 000 poeng som ny kunde",
+          "clickthroughUrl": "https://onlineshopping.flysas.com/nb-NO/butikker/disney+-1/0189630f-3511-7083-a0a4-a815ddbbba38",
+          "matchPathPrefix": "/no"
         }
       ]
     },
