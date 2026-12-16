@@ -3130,16 +3130,30 @@ function createAdblockDetectionRow(settings, i18n, onChange) {
   label.style.marginBottom = "0";
   label.textContent = i18n.getMessage("adblockDetection");
   const enabled = settings.getAdblockDetection();
-  const toggle = document.createElement("span");
-  toggle.className = "toggle-switch" + (enabled ? " active" : "");
   const warning = document.createElement("p");
+  warning.id = "adblock-detection-warning";
   warning.className = "adblock-detection-warning" + (enabled ? "" : " off");
   warning.textContent = i18n.getMessage("adblockDetectionWarning");
-  toggle.addEventListener("click", async () => {
+  const toggle = document.createElement("span");
+  toggle.className = "toggle-switch" + (enabled ? " active" : "");
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("tabindex", "0");
+  toggle.setAttribute("aria-checked", String(enabled));
+  toggle.setAttribute("aria-label", label.textContent);
+  toggle.setAttribute("aria-describedby", warning.id);
+  const handleToggle = async () => {
     const isActive = toggle.classList.toggle("active");
+    toggle.setAttribute("aria-checked", String(isActive));
     warning.classList.toggle("off", !isActive);
     onChange(isActive);
     await settings.setAdblockDetection(isActive);
+  };
+  toggle.addEventListener("click", handleToggle);
+  toggle.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleToggle();
+    }
   });
   toggleRow.appendChild(label);
   toggleRow.appendChild(toggle);

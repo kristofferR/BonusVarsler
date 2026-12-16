@@ -322,10 +322,12 @@ function initAdblockDetection(initialAdblockDetection) {
   const enabled = initialAdblockDetection !== false;
 
   toggle.classList.toggle("active", enabled);
+  toggle.setAttribute("aria-checked", String(enabled));
   warning.classList.toggle("off", !enabled);
 
   toggle.addEventListener("click", async () => {
     const isActive = toggle.classList.toggle("active");
+    toggle.setAttribute("aria-checked", String(isActive));
     warning.classList.toggle("off", !isActive);
     await setValue(KEYS.adblockDetection, isActive);
     showStatus(isActive ? i18n("adblockDetectionEnabled") : i18n("adblockDetectionDisabled"));

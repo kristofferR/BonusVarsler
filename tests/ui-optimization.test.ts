@@ -917,8 +917,7 @@ describe("notification lazy DOM, single-pass mount, and lifecycle guards", () =>
     const actionBtn = sr.querySelector(".action-btn")!;
     const href = actionBtn.getAttribute("href");
 
-    // Switched off: nothing is probed and the button stays usable
-    await new Promise((r) => setTimeout(r, 150));
+    // Switched off: nothing is probed (probes start synchronously) and the button stays usable
     expect(probes).toBe(0);
     expect(actionBtn.classList.contains("adblock")).toBe(false);
 
@@ -926,12 +925,14 @@ describe("notification lazy DOM, single-pass mount, and lifecycle guards", () =>
     const warning = sr.querySelector(".adblock-detection-warning")!;
     const toggle = warning.parentElement!.querySelector(".toggle-switch")!;
     expect(toggle.classList.contains("active")).toBe(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(warning.classList.contains("off")).toBe(true);
 
     // Switching on checks right away
     toggle.click();
     await new Promise((r) => setTimeout(r, 150));
     expect(settings.getAdblockDetection()).toBe(true);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(warning.classList.contains("off")).toBe(false);
     expect(probes).toBe(AD_TEST_URLS.length);
     expect(actionBtn.classList.contains("adblock")).toBe(true);
