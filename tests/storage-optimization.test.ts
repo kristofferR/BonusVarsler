@@ -1340,6 +1340,28 @@ describe("options.js storage keys & batching hygiene", () => {
     expect(versionIdx).toBeGreaterThan(setupIdx);
   });
 
+  test("adblock detection stays on unless storage holds an explicit false, and the choice survives a reload", async () => {
+    const load = async (stored: Record<string, unknown>) => {
+      const { adapter } = createInstrumentedStorage({ [STORAGE_KEYS.version]: CURRENT_VERSION, ...stored });
+      const settings = new Settings(adapter, "komplett.no");
+      await settings.load();
+      return { adapter, settings };
+    };
+
+    expect((await load({})).settings.getAdblockDetection()).toBe(true);
+    for (const value of [true, null, 0, "false"]) {
+      const { settings } = await load({ [STORAGE_KEYS.adblockDetection]: value });
+      expect(settings.getAdblockDetection()).toBe(true);
+    }
+
+    const { adapter, settings } = await load({});
+    await settings.setAdblockDetection(false);
+    expect(settings.getAdblockDetection()).toBe(false);
+    const reloaded = new Settings(adapter, "komplett.no");
+    await reloaded.load();
+    expect(reloaded.getAdblockDetection()).toBe(false);
+  });
+
   test("GMStorage.clearFeedCache removes every feed cache key and propagates deleteValue rejections", async () => {
     const originalGM = (globalThis as { GM?: unknown }).GM;
     const gmMap = new Map<string, unknown>([

@@ -124,7 +124,6 @@ class MockElement extends MockNode {
   shadowRootRef: MockShadowRoot | null = null;
   value = "";
   hidden = false;
-  href = "";
   title = "";
   src = "";
   alt = "";
@@ -225,9 +224,17 @@ class MockElement extends MockNode {
     }
   }
 
+  // Reflected like a real anchor, so code reading the attribute sees property writes
+  get href(): string {
+    return this.attributes.get("href") ?? "";
+  }
+
+  set href(value: string) {
+    this.attributes.set("href", value);
+  }
+
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
-    if (name === "href") this.href = value;
   }
 
   getAttribute(name: string): string | null {
@@ -240,7 +247,6 @@ class MockElement extends MockNode {
 
   removeAttribute(name: string): void {
     this.attributes.delete(name);
-    if (name === "href") this.href = "";
   }
 
   attachShadow(_init: { mode: "open" | "closed" }): MockShadowRoot {
@@ -916,6 +922,7 @@ describe("notification lazy DOM, single-pass mount, and lifecycle guards", () =>
     const sr = host.shadowRootRef!;
     const actionBtn = sr.querySelector(".action-btn")!;
     const href = actionBtn.getAttribute("href");
+    expect(href).toBeTruthy();
 
     // Switched off: nothing is probed (probes start synchronously) and the button stays usable
     expect(probes).toBe(0);
@@ -937,6 +944,7 @@ describe("notification lazy DOM, single-pass mount, and lifecycle guards", () =>
     expect(probes).toBe(AD_TEST_URLS.length);
     expect(actionBtn.classList.contains("adblock")).toBe(true);
     expect(actionBtn.hasAttribute("href")).toBe(false);
+    expect(actionBtn.getAttribute("aria-disabled")).toBe("true");
 
     // Switching off again restores the button
     toggle.click();
@@ -944,6 +952,7 @@ describe("notification lazy DOM, single-pass mount, and lifecycle guards", () =>
     expect(warning.classList.contains("off")).toBe(true);
     expect(actionBtn.classList.contains("adblock")).toBe(false);
     expect(actionBtn.getAttribute("href")).toBe(href);
+    expect(actionBtn.hasAttribute("aria-disabled")).toBe(false);
   });
 });
 
