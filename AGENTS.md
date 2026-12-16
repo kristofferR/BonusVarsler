@@ -102,7 +102,7 @@ Each platform (extension/userscript) provides its own implementations in `src/pl
 ## Key Features
 
 - **First-run service selector**: New users pick which services to enable
-- **Adblock detection**: URL fetch + DOM banner checks (probes the page's CSP blocked are ignored)
+- **Adblock detection**: URL fetch + DOM banner checks (probes the page's CSP blocked are ignored). Users can switch it off in settings, next to a warning that the bonus will then most likely not be credited
 - **Settings pane**: Theme, start minimized, default position, hidden sites
 - **Draggable**: Drag notification to any corner, position saved per-site
 - **i18n**: 6 languages (no, en, sv, da, fr, es)
@@ -129,6 +129,7 @@ Defined in `src/config/constants.ts`:
 - `BonusVarsler_HiddenSites` - Array of hidden hostnames
 - `BonusVarsler_Theme` - "light", "dark", or "system"
 - `BonusVarsler_StartMinimized` - Boolean
+- `BonusVarsler_AdblockDetection` - Boolean, `false` turns the adblock check off (default on)
 - `BonusVarsler_Position` - Default position
 - `BonusVarsler_SitePositions` - Per-site position overrides
 - `BonusVarsler_Language` - Language code

@@ -52,6 +52,7 @@
     blacklistedSites: "BonusVarsler_BlacklistedSites",
     theme: "BonusVarsler_Theme",
     startMinimized: "BonusVarsler_StartMinimized",
+    adblockDetection: "BonusVarsler_AdblockDetection",
     position: "BonusVarsler_Position",
     sitePositions: "BonusVarsler_SitePositions",
     reminderShown: "BonusVarsler_ReminderShown",
@@ -67,6 +68,7 @@
     STORAGE_KEYS.blacklistedSites,
     STORAGE_KEYS.theme,
     STORAGE_KEYS.startMinimized,
+    STORAGE_KEYS.adblockDetection,
     STORAGE_KEYS.position,
     STORAGE_KEYS.sitePositions,
     STORAGE_KEYS.enabledServices,
@@ -320,7 +322,7 @@
   }
 
   // _locales/no/messages.json
-  var messages_default = { "extensionDescription": { "message": "Varsler om cashback og bonus fra Trumf, SAS EuroBonus, DNB, OBOS, Spenn og flere bonusprogrammer. Ingen sporing." }, "language": { "message": "Spr\xE5k" }, "languageSaved": { "message": "Spr\xE5k lagret" }, "optionsTitle": { "message": "BonusVarsler - Innstillinger" }, "appearance": { "message": "Utseende" }, "theme": { "message": "Tema" }, "themeLight": { "message": "Lys" }, "themeDark": { "message": "M\xF8rk" }, "themeSystem": { "message": "System" }, "behavior": { "message": "Oppf\xF8rsel" }, "startMinimized": { "message": "Start minimert" }, "startMinimizedDescription": { "message": "N\xE5r aktivert, vises varselet i minimert tilstand." }, "defaultPosition": { "message": "Posisjon" }, "positionTopLeft": { "message": "\xD8verst til venstre" }, "positionTopRight": { "message": "\xD8verst til h\xF8yre" }, "positionBottomLeft": { "message": "Nederst til venstre" }, "positionBottomRight": { "message": "Nederst til h\xF8yre" }, "dragPositionHint": { "message": "Du kan dra varselet til en annen posisjon p\xE5 spesifikke sider." }, "hiddenSites": { "message": "Skjulte sider" }, "noHiddenSites": { "message": "Ingen sider er skjult." }, "blacklistedSites": { "message": "Blokkerte sider" }, "blacklistDescription": { "message": "Sider hvor utvidelsen aldri skal kj\xF8re." }, "addSite": { "message": "Legg til" }, "blacklistPlaceholder": { "message": "eksempel.no" }, "noBlacklistedSites": { "message": "Ingen sider er blokkert." }, "siteBlacklisted": { "message": "$SITE$ blokkert", "placeholders": { "site": { "content": "$1" } } }, "siteUnblacklisted": { "message": "$SITE$ fjernet fra blokkeringslisten", "placeholders": { "site": { "content": "$1" } } }, "siteAlreadyBlacklisted": { "message": "Siden er allerede blokkert" }, "invalidDomain": { "message": "Ugyldig domene" }, "confirmResetBlacklist": { "message": "Er du sikker p\xE5 at du vil nullstille alle blokkerte sider?" }, "allBlacklistedSitesRemoved": { "message": "Alle blokkerte sider fjernet" }, "resetAll": { "message": "Nullstill alle" }, "reset": { "message": "Nullstill" }, "cache": { "message": "Cache" }, "cacheDescription": { "message": "Butikklisten caches i 48 timer for raskere lasting." }, "clearCache": { "message": "T\xF8m cache" }, "cashbackServices": { "message": "Cashback-tjenester" }, "servicesDescription": { "message": "Velg hvilke cashback-tjenester du vil bruke." }, "servicesSaved": { "message": "Innstillinger lagret" }, "cannotDisableAllServices": { "message": "Du m\xE5 ha minst \xE9n tjeneste aktivert" }, "comingSoon": { "message": "(kommer snart)" }, "reportIssue": { "message": "Rapporter problem" }, "themeSaved": { "message": "Tema lagret" }, "startMinimizedEnabled": { "message": "Start minimert aktivert" }, "startMinimizedDisabled": { "message": "Start minimert deaktivert" }, "positionSaved": { "message": "Posisjon lagret" }, "remove": { "message": "Fjern" }, "confirmResetHiddenSites": { "message": "Er du sikker p\xE5 at du vil nullstille alle skjulte sider?" }, "siteRemoved": { "message": "$SITE$ fjernet", "placeholders": { "site": { "content": "$1" } } }, "allHiddenSitesRemoved": { "message": "Alle skjulte sider fjernet" }, "cacheCleared": { "message": "Cache t\xF8mt" }, "ariaReminderLabel": { "message": "Cashback-bonus p\xE5minnelse" }, "ariaNotificationLabel": { "message": "Cashback-bonus varsling" }, "ariaMinimize": { "message": "Minimer" }, "ariaClose": { "message": "Lukk" }, "settings": { "message": "Innstillinger" }, "services": { "message": "Tjenester" }, "importantReminder": { "message": "Viktig p\xE5minnelse!" }, "reminderMessage": { "message": "For \xE5 v\xE6re sikker p\xE5 at bonusen registreres, m\xE5 du logge inn og klikke p\xE5 knappen som tar deg til butikken." }, "reminderAdblockWarning": { "message": "Det er viktig at adblocker-utvidelser er helt deaktivert, ikke bare hvitelistet." }, "reminderTip": { "message": "Tips: Vent til siden laster ferdig, og trykk deretter p\xE5 den store knappen som tar deg til butikken." }, "infoReminderTitle": { "message": "P\xE5minnelse" }, "infoReminderMessage": { "message": "Logg inn p\xE5 $SERVICE$ for \xE5 se rabattkoden din.", "placeholders": { "service": { "content": "$1" } } }, "trumfBonusAt": { "message": "Trumf-bonus hos $STORE$", "placeholders": { "store": { "content": "$1" } } }, "serviceBonusAt": { "message": "$SERVICE$-bonus hos $STORE$", "placeholders": { "service": { "content": "$1" }, "store": { "content": "$2" } } }, "rememberTo": { "message": "Husk \xE5:" }, "disableAdblockers": { "message": "Deaktivere uBlock/AdGuard Home/Pi-Hole" }, "acceptAllCookies": { "message": "Akseptere alle cookies" }, "emptyCart": { "message": "T\xF8mme handlevognen" }, "getTrumfBonus": { "message": "F\xE5 Trumf-bonus" }, "getServiceBonus": { "message": "F\xE5 $SERVICE$-bonus", "placeholders": { "service": { "content": "$1" } } }, "dontShowOnThisSite": { "message": "Ikke vis p\xE5 denne siden" }, "aboutExtension": { "message": "Om denne utvidelsen" }, "purchaseRegistered": { "message": "Hvis alt ble gjort riktig, skal kj\xF8pet ha blitt registrert." }, "adblockerDetected": { "message": "Adblocker funnet!" }, "checkingAdblock": { "message": "Sjekker..." }, "checkAdblockAgain": { "message": "Sjekk p\xE5 nytt" }, "trackingUnavailable": { "message": "Sporing utilgjengelig" }, "spennIdLabel": { "message": "SpennID" }, "spennIdPlaceholder": { "message": "9 siffer" }, "spennIdHint": { "message": "St\xE5r \xF8verst p\xE5 profilen din i Spenn-appen." }, "spennIdInvalid": { "message": "SpennID m\xE5 v\xE6re 9 siffer." }, "spennIdDescription": { "message": "Spenn registrerer kj\xF8p p\xE5 SpennID-en din. Den st\xE5r \xF8verst p\xE5 profilen din i Spenn-appen." }, "spennIdSave": { "message": "Lagre" }, "spennIdSaved": { "message": "SpennID lagret" }, "spennIdRemoved": { "message": "SpennID fjernet" }, "back": { "message": "\u2190 Tilbake" }, "hiddenSitesCount": { "message": "$COUNT$ side skjult", "placeholders": { "count": { "content": "$1" } } }, "hiddenSitesCountPlural": { "message": "$COUNT$ sider skjult", "placeholders": { "count": { "content": "$1" } } }, "dragToOverridePosition": { "message": "Dra varselet for \xE5 overstyre posisjonen p\xE5 denne siden." }, "thisStore": { "message": "denne butikken" }, "dnbInstruction1": { "message": "Registrer rabattkoden i handlekurven" }, "dnbInstruction2": { "message": "Sjekk at rabatten trekkes fra f\xF8r du betaler" }, "dnbInstruction3": { "message": "Betal med ditt DNB-kort (Visa eller Mastercard)" }, "copyCode": { "message": "Kopier kode" }, "copyFailed": { "message": "Kopiering feilet" }, "selectServices": { "message": "Velg bonusprogrammer" }, "saveServices": { "message": "Lagre tjenester" }, "serviceDiscountAt": { "message": "$SERVICE$-rabatt hos $STORE$", "placeholders": { "service": { "content": "$1" }, "store": { "content": "$2" } } }, "readMoreAboutDiscount": { "message": "Les mer om rabatten" }, "infoInstruction1": { "message": "Vis at du er medlem" }, "infoInstruction2": { "message": "Sjekk vilk\xE5rene for rabatten" } };
+  var messages_default = { "extensionDescription": { "message": "Varsler om cashback og bonus fra Trumf, SAS EuroBonus, DNB, OBOS, Spenn og flere bonusprogrammer. Ingen sporing." }, "language": { "message": "Spr\xE5k" }, "languageSaved": { "message": "Spr\xE5k lagret" }, "optionsTitle": { "message": "BonusVarsler - Innstillinger" }, "appearance": { "message": "Utseende" }, "theme": { "message": "Tema" }, "themeLight": { "message": "Lys" }, "themeDark": { "message": "M\xF8rk" }, "themeSystem": { "message": "System" }, "behavior": { "message": "Oppf\xF8rsel" }, "startMinimized": { "message": "Start minimert" }, "startMinimizedDescription": { "message": "N\xE5r aktivert, vises varselet i minimert tilstand." }, "adblockDetection": { "message": "Sjekk etter adblocker" }, "adblockDetectionWarning": { "message": "Advarsel: Sl\xE5r du av sjekken, f\xE5r du mest sannsynlig ikke bonusen i de fleste tilfeller. Adblockere stopper sporingen som registrerer kj\xF8pet ditt, og du f\xE5r ikke lenger beskjed n\xE5r en er aktiv." }, "defaultPosition": { "message": "Posisjon" }, "positionTopLeft": { "message": "\xD8verst til venstre" }, "positionTopRight": { "message": "\xD8verst til h\xF8yre" }, "positionBottomLeft": { "message": "Nederst til venstre" }, "positionBottomRight": { "message": "Nederst til h\xF8yre" }, "dragPositionHint": { "message": "Du kan dra varselet til en annen posisjon p\xE5 spesifikke sider." }, "hiddenSites": { "message": "Skjulte sider" }, "noHiddenSites": { "message": "Ingen sider er skjult." }, "blacklistedSites": { "message": "Blokkerte sider" }, "blacklistDescription": { "message": "Sider hvor utvidelsen aldri skal kj\xF8re." }, "addSite": { "message": "Legg til" }, "blacklistPlaceholder": { "message": "eksempel.no" }, "noBlacklistedSites": { "message": "Ingen sider er blokkert." }, "siteBlacklisted": { "message": "$SITE$ blokkert", "placeholders": { "site": { "content": "$1" } } }, "siteUnblacklisted": { "message": "$SITE$ fjernet fra blokkeringslisten", "placeholders": { "site": { "content": "$1" } } }, "siteAlreadyBlacklisted": { "message": "Siden er allerede blokkert" }, "invalidDomain": { "message": "Ugyldig domene" }, "confirmResetBlacklist": { "message": "Er du sikker p\xE5 at du vil nullstille alle blokkerte sider?" }, "allBlacklistedSitesRemoved": { "message": "Alle blokkerte sider fjernet" }, "resetAll": { "message": "Nullstill alle" }, "reset": { "message": "Nullstill" }, "cache": { "message": "Cache" }, "cacheDescription": { "message": "Butikklisten caches i 48 timer for raskere lasting." }, "clearCache": { "message": "T\xF8m cache" }, "cashbackServices": { "message": "Cashback-tjenester" }, "servicesDescription": { "message": "Velg hvilke cashback-tjenester du vil bruke." }, "servicesSaved": { "message": "Innstillinger lagret" }, "cannotDisableAllServices": { "message": "Du m\xE5 ha minst \xE9n tjeneste aktivert" }, "comingSoon": { "message": "(kommer snart)" }, "reportIssue": { "message": "Rapporter problem" }, "themeSaved": { "message": "Tema lagret" }, "startMinimizedEnabled": { "message": "Start minimert aktivert" }, "startMinimizedDisabled": { "message": "Start minimert deaktivert" }, "adblockDetectionEnabled": { "message": "Adblocker-sjekk aktivert" }, "adblockDetectionDisabled": { "message": "Adblocker-sjekk deaktivert" }, "positionSaved": { "message": "Posisjon lagret" }, "remove": { "message": "Fjern" }, "confirmResetHiddenSites": { "message": "Er du sikker p\xE5 at du vil nullstille alle skjulte sider?" }, "siteRemoved": { "message": "$SITE$ fjernet", "placeholders": { "site": { "content": "$1" } } }, "allHiddenSitesRemoved": { "message": "Alle skjulte sider fjernet" }, "cacheCleared": { "message": "Cache t\xF8mt" }, "ariaReminderLabel": { "message": "Cashback-bonus p\xE5minnelse" }, "ariaNotificationLabel": { "message": "Cashback-bonus varsling" }, "ariaMinimize": { "message": "Minimer" }, "ariaClose": { "message": "Lukk" }, "settings": { "message": "Innstillinger" }, "services": { "message": "Tjenester" }, "importantReminder": { "message": "Viktig p\xE5minnelse!" }, "reminderMessage": { "message": "For \xE5 v\xE6re sikker p\xE5 at bonusen registreres, m\xE5 du logge inn og klikke p\xE5 knappen som tar deg til butikken." }, "reminderAdblockWarning": { "message": "Det er viktig at adblocker-utvidelser er helt deaktivert, ikke bare hvitelistet." }, "reminderTip": { "message": "Tips: Vent til siden laster ferdig, og trykk deretter p\xE5 den store knappen som tar deg til butikken." }, "infoReminderTitle": { "message": "P\xE5minnelse" }, "infoReminderMessage": { "message": "Logg inn p\xE5 $SERVICE$ for \xE5 se rabattkoden din.", "placeholders": { "service": { "content": "$1" } } }, "trumfBonusAt": { "message": "Trumf-bonus hos $STORE$", "placeholders": { "store": { "content": "$1" } } }, "serviceBonusAt": { "message": "$SERVICE$-bonus hos $STORE$", "placeholders": { "service": { "content": "$1" }, "store": { "content": "$2" } } }, "rememberTo": { "message": "Husk \xE5:" }, "disableAdblockers": { "message": "Deaktivere uBlock/AdGuard Home/Pi-Hole" }, "acceptAllCookies": { "message": "Akseptere alle cookies" }, "emptyCart": { "message": "T\xF8mme handlevognen" }, "getTrumfBonus": { "message": "F\xE5 Trumf-bonus" }, "getServiceBonus": { "message": "F\xE5 $SERVICE$-bonus", "placeholders": { "service": { "content": "$1" } } }, "dontShowOnThisSite": { "message": "Ikke vis p\xE5 denne siden" }, "aboutExtension": { "message": "Om denne utvidelsen" }, "purchaseRegistered": { "message": "Hvis alt ble gjort riktig, skal kj\xF8pet ha blitt registrert." }, "adblockerDetected": { "message": "Adblocker funnet!" }, "checkingAdblock": { "message": "Sjekker..." }, "checkAdblockAgain": { "message": "Sjekk p\xE5 nytt" }, "trackingUnavailable": { "message": "Sporing utilgjengelig" }, "spennIdLabel": { "message": "SpennID" }, "spennIdPlaceholder": { "message": "9 siffer" }, "spennIdHint": { "message": "St\xE5r \xF8verst p\xE5 profilen din i Spenn-appen." }, "spennIdInvalid": { "message": "SpennID m\xE5 v\xE6re 9 siffer." }, "spennIdDescription": { "message": "Spenn registrerer kj\xF8p p\xE5 SpennID-en din. Den st\xE5r \xF8verst p\xE5 profilen din i Spenn-appen." }, "spennIdSave": { "message": "Lagre" }, "spennIdSaved": { "message": "SpennID lagret" }, "spennIdRemoved": { "message": "SpennID fjernet" }, "back": { "message": "\u2190 Tilbake" }, "hiddenSitesCount": { "message": "$COUNT$ side skjult", "placeholders": { "count": { "content": "$1" } } }, "hiddenSitesCountPlural": { "message": "$COUNT$ sider skjult", "placeholders": { "count": { "content": "$1" } } }, "dragToOverridePosition": { "message": "Dra varselet for \xE5 overstyre posisjonen p\xE5 denne siden." }, "thisStore": { "message": "denne butikken" }, "dnbInstruction1": { "message": "Registrer rabattkoden i handlekurven" }, "dnbInstruction2": { "message": "Sjekk at rabatten trekkes fra f\xF8r du betaler" }, "dnbInstruction3": { "message": "Betal med ditt DNB-kort (Visa eller Mastercard)" }, "copyCode": { "message": "Kopier kode" }, "copyFailed": { "message": "Kopiering feilet" }, "selectServices": { "message": "Velg bonusprogrammer" }, "saveServices": { "message": "Lagre tjenester" }, "serviceDiscountAt": { "message": "$SERVICE$-rabatt hos $STORE$", "placeholders": { "service": { "content": "$1" }, "store": { "content": "$2" } } }, "readMoreAboutDiscount": { "message": "Les mer om rabatten" }, "infoInstruction1": { "message": "Vis at du er medlem" }, "infoInstruction2": { "message": "Sjekk vilk\xE5rene for rabatten" } };
 
   // src/i18n/static-i18n.ts
   var StaticI18n = class {
@@ -536,6 +538,7 @@
       blacklistedSites: /* @__PURE__ */ new Set(),
       theme: DEFAULT_THEME,
       startMinimized: true,
+      adblockDetection: true,
       position: DEFAULT_POSITION,
       sitePositions: {},
       enabledServices: null,
@@ -668,6 +671,7 @@
       this.cache.theme = read(STORAGE_KEYS.theme, DEFAULT_THEME) ?? DEFAULT_THEME;
       const rawStartMinimized = read(STORAGE_KEYS.startMinimized, true);
       this.cache.startMinimized = typeof rawStartMinimized === "boolean" ? rawStartMinimized : true;
+      this.cache.adblockDetection = read(STORAGE_KEYS.adblockDetection, true) !== false;
       this.cache.position = read(STORAGE_KEYS.position, DEFAULT_POSITION) ?? DEFAULT_POSITION;
       const rawSitePositions = read(STORAGE_KEYS.sitePositions, {});
       this.cache.sitePositions = rawSitePositions !== null && typeof rawSitePositions === "object" && !Array.isArray(rawSitePositions) ? rawSitePositions : {};
@@ -756,6 +760,16 @@
     async setStartMinimized(value) {
       this.cache.startMinimized = value;
       await this.storage.set(STORAGE_KEYS.startMinimized, value);
+    }
+    // ==================
+    // Adblock Detection
+    // ==================
+    getAdblockDetection() {
+      return this.cache.adblockDetection;
+    }
+    async setAdblockDetection(value) {
+      this.cache.adblockDetection = value;
+      await this.storage.set(STORAGE_KEYS.adblockDetection, value);
     }
     // ==================
     // Position
@@ -1791,10 +1805,10 @@ ${hostList.join("\n")}
   }
 
   // src/ui/styles/base.css
-  var base_default = `:host{all:initial;direction:ltr;text-align:left;font-family:'Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.6;--bg:#fff;--bg-transparent:rgba(255,255,255,0.97);--bg-header:#f3f3f3;--border:#ececec;--text:#333;--text-muted:#666;--accent:#4D4DFF;--accent-hover:#3232ff;--shadow:rgba(0,0,0,0.3);--info-bg:#ccc;--btn-bg:#e8e8e8;--btn-bg-active:#4D4DFF;color:var(--text)}:host(.tbvl-dark){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}@media (prefers-color-scheme:dark){:host(.tbvl-system){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}}*,*::before,*::after{box-sizing:border-box}button,input{font-family:inherit;font-size:inherit;line-height:inherit;color:inherit;margin:0}button{background:transparent;border:none;padding:0;text-align:left}a{color:inherit;text-decoration:none}p,ol,li{margin:0;padding:0}button,a,input,[tabindex],[role="button"],[role="switch"]{outline:none}:host button:focus-visible,:host a:focus-visible,:host [tabindex]:focus-visible,:host [role="button"]:focus-visible,:host [role="switch"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.container{position:fixed;z-index:2147483647;width:360px;max-width:calc(100vw - 40px);background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:16px;line-height:normal;font-weight:400;direction:ltr;text-align:left;border-radius:8px;box-shadow:0 8px 24px var(--shadow);overflow:hidden}.container.animate-in{animation:slideIn 0.4s ease-out}.container.dragging{transition:none;opacity:0.9}.container.snapping{transition:transform 0.35s cubic-bezier(0.25,0.46,0.45,0.94)}.container.bottom-right{bottom:20px;right:20px}.container.bottom-left{bottom:20px;left:20px}.container.top-right{top:20px;right:20px}.container.top-left{top:20px;left:20px}@keyframes slideIn{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:translateY(0)}}.header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--bg-header);border-bottom:1px solid var(--border);user-select:none}.logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:400;color:var(--text)}.logo-icon{display:inline-block;width:32px;height:32px;flex-shrink:0;object-fit:contain}.header-right{display:flex;align-items:center}.close-btn{width:22px;height:22px;cursor:pointer;transition:transform 0.2s;position:relative;border:none;background:transparent;padding:0}.close-btn::before,.close-btn::after{content:'';position:absolute;top:50%;left:50%;width:16px;height:2px;background:var(--text-muted);border-radius:1px}.close-btn::before{transform:translate(-50%,-50%) rotate(45deg)}.close-btn::after{transform:translate(-50%,-50%) rotate(-45deg)}.close-btn:hover{transform:scale(1.15)}.close-btn:hover::before,.close-btn:hover::after{background:var(--text)}.body{padding:16px;max-height:540px;opacity:1;visibility:visible;overflow-y:auto;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0s}`;
+  var base_default = `:host{all:initial;direction:ltr;text-align:left;font-family:'Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.6;--bg:#fff;--bg-transparent:rgba(255,255,255,0.97);--bg-header:#f3f3f3;--border:#ececec;--text:#333;--text-muted:#666;--accent:#4D4DFF;--accent-hover:#3232ff;--shadow:rgba(0,0,0,0.3);--info-bg:#ccc;--btn-bg:#e8e8e8;--btn-bg-active:#4D4DFF;color:var(--text)}:host(.tbvl-dark){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}@media (prefers-color-scheme:dark){:host(.tbvl-system){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}}*,*::before,*::after{box-sizing:border-box}button,input{font-family:inherit;font-size:inherit;line-height:inherit;color:inherit;margin:0}button{background:transparent;border:none;padding:0;text-align:left}a{color:inherit;text-decoration:none}p,ol,li{margin:0;padding:0}button,a,input,[tabindex],[role="button"],[role="switch"]{outline:none}:host button:focus-visible,:host a:focus-visible,:host [tabindex]:focus-visible,:host [role="button"]:focus-visible,:host [role="switch"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.container{position:fixed;z-index:2147483647;width:360px;max-width:calc(100vw - 40px);background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:16px;line-height:normal;font-weight:400;direction:ltr;text-align:left;border-radius:8px;box-shadow:0 8px 24px var(--shadow);overflow:hidden}.container.animate-in{animation:slideIn 0.4s ease-out}.container.dragging{transition:none;opacity:0.9}.container.snapping{transition:transform 0.35s cubic-bezier(0.25,0.46,0.45,0.94)}.container.bottom-right{bottom:20px;right:20px}.container.bottom-left{bottom:20px;left:20px}.container.top-right{top:20px;right:20px}.container.top-left{top:20px;left:20px}@keyframes slideIn{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:translateY(0)}}.header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--bg-header);border-bottom:1px solid var(--border);user-select:none}.logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:400;color:var(--text)}.logo-icon{display:inline-block;width:32px;height:32px;flex-shrink:0;object-fit:contain}.header-right{display:flex;align-items:center}.close-btn{width:22px;height:22px;cursor:pointer;transition:transform 0.2s;position:relative;border:none;background:transparent;padding:0}.close-btn::before,.close-btn::after{content:'';position:absolute;top:50%;left:50%;width:16px;height:2px;background:var(--text-muted);border-radius:1px}.close-btn::before{transform:translate(-50%,-50%) rotate(45deg)}.close-btn::after{transform:translate(-50%,-50%) rotate(-45deg)}.close-btn:hover{transform:scale(1.15)}.close-btn:hover::before,.close-btn:hover::after{background:var(--text)}.body{padding:16px;max-height:min(540px,calc(100vh - 100px));opacity:1;visibility:visible;overflow-y:auto;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0s}`;
 
   // src/ui/styles/notification.css
-  var notification_default = `.settings-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s,transform 0.2s;margin-right:12px}.settings-btn:hover{opacity:1;transform:rotate(30deg)}:host(.tbvl-dark) .settings-btn{filter:invert(1)}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-btn{filter:invert(1)}}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.cashback{display:block;font-size:20px;font-weight:700;color:var(--accent);margin-bottom:6px}.cashback.has-details{cursor:pointer;position:relative}.cashback-tooltip{display:none;position:fixed;width:320px;max-height:70vh;overflow-y:auto;padding:12px;background:var(--bg-transparent,rgba(30,30,30,0.97));border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.15);font-size:13px;font-weight:400;color:var(--text);z-index:10;white-space:normal;line-height:1.4}.cashback.has-details:hover .cashback-tooltip,.cashback.has-details.tooltip-visible .cashback-tooltip{display:block}.cashback-tooltip-item{display:flex;gap:8px;margin-bottom:8px}.cashback-tooltip-item:last-child{margin-bottom:0}.cashback-tooltip-value{font-weight:600;color:var(--accent);white-space:nowrap;min-width:45px}.cashback-tooltip-desc{flex:1}.subtitle{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--text)}.reminder{margin:0 0 6px;font-weight:500;color:var(--text)}.checklist{list-style:decimal;margin:8px 0 0 20px;padding:0;font-size:13px;color:var(--text)}.checklist li{display:list-item;margin:6px 0}.action-btn{display:block;margin:16px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s}.action-btn:hover{background:var(--accent-hover)}.action-btn[aria-disabled="true"]{background:var(--text-muted);cursor:not-allowed;opacity:0.72}.action-btn[aria-disabled="true"]:hover{background:var(--text-muted)}.action-btn.adblock{background:#c50000;cursor:default;position:relative;padding-right:36px;border:2px solid #900}.container:not(.minimized) .action-btn.adblock{animation:pulse 0.6s ease-in-out 4 alternate}@media (prefers-reduced-motion:reduce){.container:not(.minimized) .action-btn.adblock{animation:none}}.action-btn.adblock::before{content:"\u26A0 ";font-weight:400}@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.03)}}@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.recheck-icon{display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:18px;font-weight:400;cursor:pointer;pointer-events:auto;opacity:0.8;transition:opacity 0.2s,transform 0.2s}.recheck-icon:hover{opacity:1}.action-btn.adblock .recheck-icon{display:inline-block}.recheck-icon.spinning{animation:spin 0.8s linear infinite}@keyframes spin{from{transform:translateY(-50%) rotate(0deg)}to{transform:translateY(-50%) rotate(360deg)}}.action-btn.has-code{position:relative;padding-right:40px}.copy-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;font-weight:400;cursor:pointer;opacity:0.7;transition:opacity 0.2s}.copy-icon:hover{opacity:1}.copy-icon.copied{opacity:1}.hide-site{display:block;margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;cursor:pointer;text-decoration:none;transition:color 0.2s}.hide-site:hover{color:var(--text);text-decoration:underline}.spenn-id{margin-top:14px}.spenn-id[hidden]{display:none}.spenn-id .setting-label{margin-bottom:0}.spenn-id-input{display:block;width:100%;margin-top:6px;padding:8px 10px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;letter-spacing:0.04em}.spenn-id-input:focus{outline:2px solid var(--accent);outline-offset:1px}.spenn-id-input[aria-invalid="true"]{border-color:#c50000}.spenn-id-hint{display:block;margin-top:4px;font-size:11px;color:var(--text-muted)}.spenn-id-hint.invalid{color:var(--text);font-weight:600}.info-link{position:absolute;bottom:8px;right:8px;width:16px;height:16px;font-size:9px;font-weight:bold;color:var(--text);background:var(--info-bg);border-radius:50%;display:flex;align-items:center;justify-content:center;text-decoration:none;opacity:0.2;cursor:pointer;transition:opacity 0.2s ease}.info-link:hover{opacity:0.45}.confirmation{text-align:center;padding:8px 0;color:var(--text)}.settings{display:none}.settings.active{display:block}.content.hidden{display:none}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px}:host(.tbvl-dark) .settings-title{color:#fff}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-title{color:#fff}}.setting-row{margin-bottom:16px}.setting-label{display:block;font-size:13px;color:var(--text-muted);margin-bottom:8px}.settings-grid{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:start;margin-bottom:16px}.settings-grid .setting-row{margin-bottom:0}.settings-grid .setting-row:nth-child(2){display:flex;flex-direction:column;align-items:flex-end}.settings-grid .setting-label{margin-bottom:6px}.theme-buttons{display:flex;gap:8px}.theme-btn{flex:1;padding:8px 12px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;cursor:pointer;transition:border-color 0.2s,background-color 0.2s,color 0.2s;text-align:center}.theme-btn:hover{border-color:var(--accent)}.theme-btn.active{background:var(--btn-bg-active);color:#fff;border-color:var(--btn-bg-active)}.position-buttons{flex-wrap:wrap;width:80px}.position-buttons .theme-btn{flex:0 0 calc(50% - 4px);padding:6px;font-size:16px}.settings-back{display:inline-block;margin-top:12px;font-size:13px;color:var(--accent);cursor:pointer;text-decoration:none}.settings-back:hover{text-decoration:underline}.hidden-sites-info{font-size:12px;color:var(--text-muted);margin-top:8px}.reset-hidden{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:none}.reset-hidden:hover{text-decoration:underline}.toggle-row{display:flex;align-items:center;justify-content:space-between}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:#fff}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.container.minimized .info-link{opacity:0;pointer-events:none}.cashback-mini{font-weight:700;font-size:15px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;height:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease,height 0.3s ease}.container.minimized .cashback-mini{opacity:1;max-width:150px;height:auto}.container.minimized .settings-btn,.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}@media (max-width:700px){.checklist{display:none}.reminder{display:none}}`;
+  var notification_default = `.settings-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s,transform 0.2s;margin-right:12px}.settings-btn:hover{opacity:1;transform:rotate(30deg)}:host(.tbvl-dark) .settings-btn{filter:invert(1)}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-btn{filter:invert(1)}}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.cashback{display:block;font-size:20px;font-weight:700;color:var(--accent);margin-bottom:6px}.cashback.has-details{cursor:pointer;position:relative}.cashback-tooltip{display:none;position:fixed;width:320px;max-height:70vh;overflow-y:auto;padding:12px;background:var(--bg-transparent,rgba(30,30,30,0.97));border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.15);font-size:13px;font-weight:400;color:var(--text);z-index:10;white-space:normal;line-height:1.4}.cashback.has-details:hover .cashback-tooltip,.cashback.has-details.tooltip-visible .cashback-tooltip{display:block}.cashback-tooltip-item{display:flex;gap:8px;margin-bottom:8px}.cashback-tooltip-item:last-child{margin-bottom:0}.cashback-tooltip-value{font-weight:600;color:var(--accent);white-space:nowrap;min-width:45px}.cashback-tooltip-desc{flex:1}.subtitle{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--text)}.reminder{margin:0 0 6px;font-weight:500;color:var(--text)}.checklist{list-style:decimal;margin:8px 0 0 20px;padding:0;font-size:13px;color:var(--text)}.checklist li{display:list-item;margin:6px 0}.action-btn{display:block;margin:16px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s}.action-btn:hover{background:var(--accent-hover)}.action-btn[aria-disabled="true"]{background:var(--text-muted);cursor:not-allowed;opacity:0.72}.action-btn[aria-disabled="true"]:hover{background:var(--text-muted)}.action-btn.adblock{background:#c50000;cursor:default;position:relative;padding-right:36px;border:2px solid #900}.container:not(.minimized) .action-btn.adblock{animation:pulse 0.6s ease-in-out 4 alternate}@media (prefers-reduced-motion:reduce){.container:not(.minimized) .action-btn.adblock{animation:none}}.action-btn.adblock::before{content:"\u26A0 ";font-weight:400}@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.03)}}@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.recheck-icon{display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:18px;font-weight:400;cursor:pointer;pointer-events:auto;opacity:0.8;transition:opacity 0.2s,transform 0.2s}.recheck-icon:hover{opacity:1}.action-btn.adblock .recheck-icon{display:inline-block}.recheck-icon.spinning{animation:spin 0.8s linear infinite}@keyframes spin{from{transform:translateY(-50%) rotate(0deg)}to{transform:translateY(-50%) rotate(360deg)}}.action-btn.has-code{position:relative;padding-right:40px}.copy-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;font-weight:400;cursor:pointer;opacity:0.7;transition:opacity 0.2s}.copy-icon:hover{opacity:1}.copy-icon.copied{opacity:1}.hide-site{display:block;margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;cursor:pointer;text-decoration:none;transition:color 0.2s}.hide-site:hover{color:var(--text);text-decoration:underline}.spenn-id{margin-top:14px}.spenn-id[hidden]{display:none}.spenn-id .setting-label{margin-bottom:0}.spenn-id-input{display:block;width:100%;margin-top:6px;padding:8px 10px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;letter-spacing:0.04em}.spenn-id-input:focus{outline:2px solid var(--accent);outline-offset:1px}.spenn-id-input[aria-invalid="true"]{border-color:#c50000}.spenn-id-hint{display:block;margin-top:4px;font-size:11px;color:var(--text-muted)}.spenn-id-hint.invalid{color:var(--text);font-weight:600}.info-link{position:absolute;bottom:8px;right:8px;width:16px;height:16px;font-size:9px;font-weight:bold;color:var(--text);background:var(--info-bg);border-radius:50%;display:flex;align-items:center;justify-content:center;text-decoration:none;opacity:0.2;cursor:pointer;transition:opacity 0.2s ease}.info-link:hover{opacity:0.45}.confirmation{text-align:center;padding:8px 0;color:var(--text)}.settings{display:none}.settings.active{display:block}.content.hidden{display:none}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px}:host(.tbvl-dark) .settings-title{color:#fff}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-title{color:#fff}}.setting-row{margin-bottom:16px}.setting-label{display:block;font-size:13px;color:var(--text-muted);margin-bottom:8px}.settings-grid{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:start;margin-bottom:16px}.settings-grid .setting-row{margin-bottom:0}.settings-grid .setting-row:nth-child(2){display:flex;flex-direction:column;align-items:flex-end}.settings-grid .setting-label{margin-bottom:6px}.theme-buttons{display:flex;gap:8px}.theme-btn{flex:1;padding:8px 12px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;cursor:pointer;transition:border-color 0.2s,background-color 0.2s,color 0.2s;text-align:center}.theme-btn:hover{border-color:var(--accent)}.theme-btn.active{background:var(--btn-bg-active);color:#fff;border-color:var(--btn-bg-active)}.position-buttons{flex-wrap:wrap;width:80px}.position-buttons .theme-btn{flex:0 0 calc(50% - 4px);padding:6px;font-size:16px}.settings-back{display:inline-block;margin-top:12px;font-size:13px;color:var(--accent);cursor:pointer;text-decoration:none}.settings-back:hover{text-decoration:underline}.hidden-sites-info{font-size:12px;color:var(--text-muted);margin-top:8px}.reset-hidden{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:none}.reset-hidden:hover{text-decoration:underline}.toggle-row{display:flex;align-items:center;justify-content:space-between}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:#fff}.adblock-detection-warning{margin-top:8px;padding:8px 10px;border:1px solid #c50000;border-radius:6px;font-size:12px;line-height:1.4;color:var(--text)}.adblock-detection-warning.off{background:#c50000;border-color:#900;color:#fff;font-weight:600}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.container.minimized .info-link{opacity:0;pointer-events:none}.cashback-mini{font-weight:700;font-size:15px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;height:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease,height 0.3s ease}.container.minimized .cashback-mini{opacity:1;max-width:150px;height:auto}.container.minimized .settings-btn,.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}@media (max-width:700px){.checklist{display:none}.reminder{display:none}}`;
 
   // src/ui/styles/reminder.css
   var reminder_default = ".title{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--accent)}.message{margin:0 0 12px;color:var(--text)}.tip{font-size:13px;color:var(--text-muted);margin:0}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.container{transition:width 0.3s ease,min-width 0.3s ease}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.reminder-mini{font-weight:700;font-size:16px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease}.container.minimized .reminder-mini{opacity:1;max-width:50px}.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}";
@@ -2543,6 +2557,7 @@ ${hostList.join("\n")}
     const cancelMount = appendToBody(shadowHost);
     let draggableCleanup = null;
     let adblockController = null;
+    let onAdblockDetectionChange = null;
     let isClosed = false;
     function closeNotification() {
       if (isClosed) return;
@@ -2568,7 +2583,14 @@ ${hostList.join("\n")}
     const openSettings = (e) => {
       e.stopPropagation();
       if (!settingsPanel) {
-        settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
+        settingsPanel = createSettingsPanel(
+          settings,
+          services,
+          i18n,
+          shadowHost,
+          container,
+          (enabled) => onAdblockDetectionChange?.(enabled)
+        );
         body.appendChild(settingsPanel);
       }
       content.classList.add("hidden");
@@ -2619,6 +2641,21 @@ ${hostList.join("\n")}
         adblockController = controller;
         return controller;
       };
+      const showAdblockWarning = () => {
+        actionBtn.classList.add("adblock");
+        if (actionBtn.childNodes[0]) {
+          actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
+        }
+        restoreActionButtonHref(actionBtn, "");
+      };
+      const clearAdblockWarning = () => {
+        actionBtn.classList.remove("adblock");
+        actionBtn.style.animation = "";
+        if (actionBtn.childNodes[0]) {
+          actionBtn.childNodes[0].textContent = originalText;
+        }
+        restoreActionButtonHref(actionBtn, originalHref);
+      };
       const handleRecheck = async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2633,27 +2670,13 @@ ${hostList.join("\n")}
           const isBlocked = await detectAdblock(fetcher, controller.signal);
           if (isClosed || controller.signal.aborted) return;
           if (isBlocked) {
-            actionBtn.classList.add("adblock");
-            if (actionBtn.childNodes[0]) {
-              actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
-            }
-            restoreActionButtonHref(actionBtn, "");
+            showAdblockWarning();
           } else {
-            actionBtn.classList.remove("adblock");
-            actionBtn.style.animation = "";
-            if (actionBtn.childNodes[0]) {
-              actionBtn.childNodes[0].textContent = originalText;
-            }
-            restoreActionButtonHref(actionBtn, originalHref);
+            clearAdblockWarning();
           }
         } catch {
           if (isClosed || controller.signal.aborted) return;
-          actionBtn.classList.remove("adblock");
-          actionBtn.style.animation = "";
-          if (actionBtn.childNodes[0]) {
-            actionBtn.childNodes[0].textContent = originalText;
-          }
-          restoreActionButtonHref(actionBtn, originalHref);
+          clearAdblockWarning();
         } finally {
           isChecking = false;
           if (!isClosed) {
@@ -2667,18 +2690,28 @@ ${hostList.join("\n")}
           handleRecheck(e);
         }
       });
-      const initialController = startAdblockController();
-      detectAdblock(fetcher, initialController.signal).then((isBlocked) => {
-        if (isClosed || initialController.signal.aborted) return;
-        if (isBlocked) {
-          actionBtn.classList.add("adblock");
-          if (actionBtn.childNodes[0]) {
-            actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
+      const runInitialCheck = () => {
+        const controller = startAdblockController();
+        detectAdblock(fetcher, controller.signal).then((isBlocked) => {
+          if (isClosed || controller.signal.aborted) return;
+          if (isBlocked) {
+            showAdblockWarning();
           }
-          restoreActionButtonHref(actionBtn, "");
+        }).catch(() => {
+        });
+      };
+      onAdblockDetectionChange = (enabled) => {
+        if (enabled) {
+          runInitialCheck();
+        } else {
+          adblockController?.abort();
+          adblockController = null;
+          clearAdblockWarning();
         }
-      }).catch(() => {
-      });
+      };
+      if (settings.getAdblockDetection()) {
+        runInitialCheck();
+      }
     }
     draggableCleanup = makeCornerDraggable(container, async (position) => {
       await settings.setPositionForSite(position);
@@ -3005,7 +3038,7 @@ ${hostList.join("\n")}
     });
     return { actionBtn, recheckIcon, spennIdField };
   }
-  function createSettingsPanel(settings, services, i18n, shadowHost, container) {
+  function createSettingsPanel(settings, services, i18n, shadowHost, container, onAdblockDetectionChange) {
     const panel = document.createElement("div");
     panel.className = "settings";
     const servicesRow = document.createElement("div");
@@ -3058,15 +3091,12 @@ ${hostList.join("\n")}
     settingsGrid.appendChild(themeRow);
     const positionRow = createPositionRow(settings, i18n, container);
     settingsGrid.appendChild(positionRow);
+    panel.appendChild(servicesRow);
+    panel.appendChild(settingsGrid);
+    panel.appendChild(createAdblockDetectionRow(settings, i18n, onAdblockDetectionChange));
     const hiddenSites = settings.getHiddenSites();
     if (hiddenSites.size > 0) {
-      const hiddenRow = createHiddenSitesRow(settings, i18n, hiddenSites.size);
-      panel.appendChild(servicesRow);
-      panel.appendChild(settingsGrid);
-      panel.appendChild(hiddenRow);
-    } else {
-      panel.appendChild(servicesRow);
-      panel.appendChild(settingsGrid);
+      panel.appendChild(createHiddenSitesRow(settings, i18n, hiddenSites.size));
     }
     const backLink = document.createElement("span");
     backLink.className = "settings-back";
@@ -3181,6 +3211,47 @@ ${hostList.join("\n")}
     positionRow.appendChild(positionLabel);
     positionRow.appendChild(positionButtons);
     return positionRow;
+  }
+  function createAdblockDetectionRow(settings, i18n, onChange) {
+    const row = document.createElement("div");
+    row.className = "setting-row";
+    const toggleRow = document.createElement("div");
+    toggleRow.className = "toggle-row";
+    const label = document.createElement("span");
+    label.className = "setting-label";
+    label.style.marginBottom = "0";
+    label.textContent = i18n.getMessage("adblockDetection");
+    const enabled = settings.getAdblockDetection();
+    const warning = document.createElement("p");
+    warning.id = "adblock-detection-warning";
+    warning.className = "adblock-detection-warning" + (enabled ? "" : " off");
+    warning.textContent = i18n.getMessage("adblockDetectionWarning");
+    const toggle = document.createElement("span");
+    toggle.className = "toggle-switch" + (enabled ? " active" : "");
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("tabindex", "0");
+    toggle.setAttribute("aria-checked", String(enabled));
+    toggle.setAttribute("aria-label", label.textContent);
+    toggle.setAttribute("aria-describedby", warning.id);
+    const handleToggle = async () => {
+      const isActive = toggle.classList.toggle("active");
+      toggle.setAttribute("aria-checked", String(isActive));
+      warning.classList.toggle("off", !isActive);
+      onChange(isActive);
+      await settings.setAdblockDetection(isActive);
+    };
+    toggle.addEventListener("click", handleToggle);
+    toggle.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (!e.repeat) handleToggle();
+      }
+    });
+    toggleRow.appendChild(label);
+    toggleRow.appendChild(toggle);
+    row.appendChild(toggleRow);
+    row.appendChild(warning);
+    return row;
   }
   function createHiddenSitesRow(settings, i18n, hiddenCount) {
     const hiddenRow = document.createElement("div");

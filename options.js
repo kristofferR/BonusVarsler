@@ -80,6 +80,7 @@ const KEYS = {
   blacklistedSites: "BonusVarsler_BlacklistedSites",
   theme: "BonusVarsler_Theme",
   startMinimized: "BonusVarsler_StartMinimized",
+  adblockDetection: "BonusVarsler_AdblockDetection",
   position: "BonusVarsler_Position",
   sitePositions: "BonusVarsler_SitePositions",
   feedData: "BonusVarsler_FeedData_v1",
@@ -311,6 +312,25 @@ function initStartMinimized(initialStartMinimized) {
     const isActive = toggle.classList.toggle("active");
     await setValue(KEYS.startMinimized, isActive);
     showStatus(isActive ? i18n("startMinimizedEnabled") : i18n("startMinimizedDisabled"));
+  });
+}
+
+// Initialize adblock detection toggle (on unless explicitly switched off)
+function initAdblockDetection(initialAdblockDetection) {
+  const toggle = document.getElementById("adblock-detection");
+  const warning = document.getElementById("adblock-detection-warning");
+  const enabled = initialAdblockDetection !== false;
+
+  toggle.classList.toggle("active", enabled);
+  toggle.setAttribute("aria-checked", String(enabled));
+  warning.classList.toggle("off", !enabled);
+
+  toggle.addEventListener("click", async () => {
+    const isActive = toggle.classList.toggle("active");
+    toggle.setAttribute("aria-checked", String(isActive));
+    warning.classList.toggle("off", !isActive);
+    await setValue(KEYS.adblockDetection, isActive);
+    showStatus(isActive ? i18n("adblockDetectionEnabled") : i18n("adblockDetectionDisabled"));
   });
 }
 
@@ -702,6 +722,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     KEYS.language,
     KEYS.theme,
     KEYS.startMinimized,
+    KEYS.adblockDetection,
     KEYS.position,
     KEYS.enabledServices,
     KEYS.spennId,
@@ -726,6 +747,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initLanguage();
   initTheme(initialData[KEYS.theme]);
   initStartMinimized(initialData[KEYS.startMinimized]);
+  initAdblockDetection(initialData[KEYS.adblockDetection]);
   initPosition(initialData[KEYS.position]);
   await initServices(initialData[KEYS.enabledServices] ?? null);
   initSpennId(initialData[KEYS.spennId]);

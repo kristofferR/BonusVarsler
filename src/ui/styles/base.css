@@ -230,7 +230,8 @@ input,
 /* Body */
 .body {
     padding: 16px;
-    max-height: 540px;
+    /* Leave room for the header and the 20px corner offsets so the end stays scrollable into view */
+    max-height: min(540px, calc(100vh - 100px));
     opacity: 1;
     visibility: visible;
     overflow-y: auto;

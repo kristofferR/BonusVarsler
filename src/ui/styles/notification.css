@@ -542,6 +542,24 @@
     background: #fff;
 }
 
+/* Adblock detection warning: outlined while the check is on, solid red once it is off */
+.adblock-detection-warning {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid #c50000;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text);
+}
+
+.adblock-detection-warning.off {
+    background: #c50000;
+    border-color: #900;
+    color: #fff;
+    font-weight: 600;
+}
+
 /* Service toggle rows */
 .service-toggle-row {
     display: flex;

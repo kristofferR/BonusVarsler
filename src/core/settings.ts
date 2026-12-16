@@ -25,6 +25,7 @@ export interface SettingsCache {
   blacklistedSites: Set<string>;
   theme: Theme;
   startMinimized: boolean;
+  adblockDetection: boolean;
   position: Position;
   sitePositions: Record<string, Position>;
   enabledServices: string[] | null;
@@ -40,6 +41,7 @@ export function createDefaultSettings(): SettingsCache {
     blacklistedSites: new Set(),
     theme: DEFAULT_THEME,
     startMinimized: true,
+    adblockDetection: true,
     position: DEFAULT_POSITION,
     sitePositions: {},
     enabledServices: null,
@@ -214,6 +216,9 @@ export class Settings {
     const rawStartMinimized = read<unknown>(STORAGE_KEYS.startMinimized, true);
     this.cache.startMinimized = typeof rawStartMinimized === "boolean" ? rawStartMinimized : true;
 
+    // Only an explicit false turns the check off
+    this.cache.adblockDetection = read<unknown>(STORAGE_KEYS.adblockDetection, true) !== false;
+
     this.cache.position =
       read<Position | null>(STORAGE_KEYS.position, DEFAULT_POSITION) ?? DEFAULT_POSITION;
 
@@ -336,6 +341,19 @@ export class Settings {
   async setStartMinimized(value: boolean): Promise<void> {
     this.cache.startMinimized = value;
     await this.storage.set(STORAGE_KEYS.startMinimized, value);
+  }
+
+  // ==================
+  // Adblock Detection
+  // ==================
+
+  getAdblockDetection(): boolean {
+    return this.cache.adblockDetection;
+  }
+
+  async setAdblockDetection(value: boolean): Promise<void> {
+    this.cache.adblockDetection = value;
+    await this.storage.set(STORAGE_KEYS.adblockDetection, value);
   }
 
   // ==================

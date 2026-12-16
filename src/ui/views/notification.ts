@@ -161,6 +161,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   // Event handlers
   let draggableCleanup: CleanupFunction | null = null;
   let adblockController: AbortController | null = null;
+  let onAdblockDetectionChange: ((enabled: boolean) => void) | null = null;
   let isClosed = false;
 
   function closeNotification() {
@@ -191,7 +192,9 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   const openSettings = (e: Event) => {
     e.stopPropagation();
     if (!settingsPanel) {
-      settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container);
+      settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container, (enabled) =>
+        onAdblockDetectionChange?.(enabled)
+      );
       body.appendChild(settingsPanel);
     }
     content.classList.add("hidden");
@@ -257,6 +260,23 @@ export function createNotification(options: NotificationOptions): HTMLElement {
       return controller;
     };
 
+    const showAdblockWarning = () => {
+      actionBtn.classList.add("adblock");
+      if (actionBtn.childNodes[0]) {
+        actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
+      }
+      restoreActionButtonHref(actionBtn, "");
+    };
+
+    const clearAdblockWarning = () => {
+      actionBtn.classList.remove("adblock");
+      actionBtn.style.animation = "";
+      if (actionBtn.childNodes[0]) {
+        actionBtn.childNodes[0].textContent = originalText;
+      }
+      restoreActionButtonHref(actionBtn, originalHref);
+    };
+
     const handleRecheck = async (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
@@ -274,28 +294,14 @@ export function createNotification(options: NotificationOptions): HTMLElement {
         if (isClosed || controller.signal.aborted) return;
 
         if (isBlocked) {
-          actionBtn.classList.add("adblock");
-          if (actionBtn.childNodes[0]) {
-            actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
-          }
-          restoreActionButtonHref(actionBtn, "");
+          showAdblockWarning();
         } else {
-          actionBtn.classList.remove("adblock");
-          actionBtn.style.animation = "";
-          if (actionBtn.childNodes[0]) {
-            actionBtn.childNodes[0].textContent = originalText;
-          }
-          restoreActionButtonHref(actionBtn, originalHref);
+          clearAdblockWarning();
         }
       } catch {
         if (isClosed || controller.signal.aborted) return;
         // On error, restore original state
-        actionBtn.classList.remove("adblock");
-        actionBtn.style.animation = "";
-        if (actionBtn.childNodes[0]) {
-          actionBtn.childNodes[0].textContent = originalText;
-        }
-        restoreActionButtonHref(actionBtn, originalHref);
+        clearAdblockWarning();
       } finally {
         isChecking = false;
         if (!isClosed) {
@@ -312,19 +318,32 @@ export function createNotification(options: NotificationOptions): HTMLElement {
     });
 
     // Initial adblock check (aborted automatically if closed or recheck starts)
-    const initialController = startAdblockController();
-    detectAdblock(fetcher, initialController.signal).then((isBlocked) => {
-      if (isClosed || initialController.signal.aborted) return;
-      if (isBlocked) {
-        actionBtn.classList.add("adblock");
-        if (actionBtn.childNodes[0]) {
-          actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
+    const runInitialCheck = () => {
+      const controller = startAdblockController();
+      detectAdblock(fetcher, controller.signal).then((isBlocked) => {
+        if (isClosed || controller.signal.aborted) return;
+        if (isBlocked) {
+          showAdblockWarning();
         }
-        restoreActionButtonHref(actionBtn, "");
+      }).catch(() => {
+        // Silently ignore detection failures
+      });
+    };
+
+    // The settings panel toggle applies to the open notification right away
+    onAdblockDetectionChange = (enabled) => {
+      if (enabled) {
+        runInitialCheck();
+      } else {
+        adblockController?.abort();
+        adblockController = null;
+        clearAdblockWarning();
       }
-    }).catch(() => {
-      // Silently ignore detection failures
-    });
+    };
+
+    if (settings.getAdblockDetection()) {
+      runInitialCheck();
+    }
   }
 
   // Make draggable
@@ -770,7 +789,8 @@ function createSettingsPanel(
   services: ServiceRegistry,
   i18n: I18nAdapter,
   shadowHost: HTMLElement,
-  container: HTMLElement
+  container: HTMLElement,
+  onAdblockDetectionChange: (enabled: boolean) => void
 ): HTMLDivElement {
   const panel = document.createElement("div");
   panel.className = "settings";
@@ -847,16 +867,14 @@ function createSettingsPanel(
   const positionRow = createPositionRow(settings, i18n, container);
   settingsGrid.appendChild(positionRow);
 
+  panel.appendChild(servicesRow);
+  panel.appendChild(settingsGrid);
+  panel.appendChild(createAdblockDetectionRow(settings, i18n, onAdblockDetectionChange));
+
   // Hidden sites row
   const hiddenSites = settings.getHiddenSites();
   if (hiddenSites.size > 0) {
-    const hiddenRow = createHiddenSitesRow(settings, i18n, hiddenSites.size);
-    panel.appendChild(servicesRow);
-    panel.appendChild(settingsGrid);
-    panel.appendChild(hiddenRow);
-  } else {
-    panel.appendChild(servicesRow);
-    panel.appendChild(settingsGrid);
+    panel.appendChild(createHiddenSitesRow(settings, i18n, hiddenSites.size));
   }
 
   // Back link
@@ -1011,6 +1029,60 @@ function createPositionRow(
   positionRow.appendChild(positionButtons);
 
   return positionRow;
+}
+
+function createAdblockDetectionRow(
+  settings: Settings,
+  i18n: I18nAdapter,
+  onChange: (enabled: boolean) => void
+): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "setting-row";
+
+  const toggleRow = document.createElement("div");
+  toggleRow.className = "toggle-row";
+
+  const label = document.createElement("span");
+  label.className = "setting-label";
+  label.style.marginBottom = "0";
+  label.textContent = i18n.getMessage("adblockDetection");
+
+  // Always visible so it is read before switching off; turns solid red once off
+  const enabled = settings.getAdblockDetection();
+  const warning = document.createElement("p");
+  warning.id = "adblock-detection-warning";
+  warning.className = "adblock-detection-warning" + (enabled ? "" : " off");
+  warning.textContent = i18n.getMessage("adblockDetectionWarning");
+
+  const toggle = document.createElement("span");
+  toggle.className = "toggle-switch" + (enabled ? " active" : "");
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("tabindex", "0");
+  toggle.setAttribute("aria-checked", String(enabled));
+  toggle.setAttribute("aria-label", label.textContent);
+  toggle.setAttribute("aria-describedby", warning.id);
+
+  const handleToggle = async () => {
+    const isActive = toggle.classList.toggle("active");
+    toggle.setAttribute("aria-checked", String(isActive));
+    warning.classList.toggle("off", !isActive);
+    onChange(isActive);
+    await settings.setAdblockDetection(isActive);
+  };
+  toggle.addEventListener("click", handleToggle);
+  toggle.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!e.repeat) handleToggle();
+    }
+  });
+
+  toggleRow.appendChild(label);
+  toggleRow.appendChild(toggle);
+  row.appendChild(toggleRow);
+  row.appendChild(warning);
+
+  return row;
 }
 
 function createHiddenSitesRow(
