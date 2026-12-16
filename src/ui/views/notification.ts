@@ -1073,7 +1073,7 @@ function createAdblockDetectionRow(
   toggle.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      handleToggle();
+      if (!e.repeat) handleToggle();
     }
   });
 
