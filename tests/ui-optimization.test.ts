@@ -388,6 +388,7 @@ function makeMockSettings(overrides: Partial<Settings> = {}): Settings {
   let theme: "light" | "dark" | "system" = "light";
   let position: "bottom-right" | "bottom-left" | "top-right" | "top-left" = "bottom-right";
   let startMinimized = false;
+  let adblockDetection = true;
   let spennId: string | null = null;
   const enabled = new Set(["trumf", "remember", "spenn"]);
   const hidden = new Set<string>();
@@ -399,6 +400,8 @@ function makeMockSettings(overrides: Partial<Settings> = {}): Settings {
     setTheme: async (t) => { theme = t; },
     getStartMinimized: () => startMinimized,
     setStartMinimized: async (v) => { startMinimized = v; },
+    getAdblockDetection: () => adblockDetection,
+    setAdblockDetection: async (v) => { adblockDetection = v; },
     setPositionForSite: async (p) => { position = p; },
     setDefaultPosition: async (p) => { position = p; },
     hideSite: async (h) => { hidden.add(h); },
@@ -886,6 +889,60 @@ describe("notification lazy DOM, single-pass mount, and lifecycle guards", () =>
     for (const resolve of pendingResolvers) resolve(false);
     await new Promise((r) => setTimeout(r, 140));
     expect(actionBtn2.classList.contains("adblock")).toBe(true);
+  });
+
+  test("adblock detection setting skips the check, and its toggle applies to the open notification", async () => {
+    let probes = 0;
+    const settings = makeMockSettings();
+    await settings.setAdblockDetection(false);
+
+    const host = createNotification({
+      match: makeMatch(false),
+      settings,
+      services: SERVICES_FALLBACK,
+      i18n: new StaticI18n(),
+      fetcher: {
+        fetchFeed: async () => ({}),
+        checkUrlBlocked: async () => {
+          probes++;
+          return true;
+        },
+      },
+      sessionStorage: { get: () => null, set: () => {} },
+      currentHost: "komplett.no",
+      currentPathname: "/",
+    }) as unknown as MockElement;
+
+    const sr = host.shadowRootRef!;
+    const actionBtn = sr.querySelector(".action-btn")!;
+    const href = actionBtn.getAttribute("href");
+
+    // Switched off: nothing is probed and the button stays usable
+    await new Promise((r) => setTimeout(r, 150));
+    expect(probes).toBe(0);
+    expect(actionBtn.classList.contains("adblock")).toBe(false);
+
+    sr.querySelector(".settings-btn")!.click();
+    const warning = sr.querySelector(".adblock-detection-warning")!;
+    const toggle = warning.parentElement!.querySelector(".toggle-switch")!;
+    expect(toggle.classList.contains("active")).toBe(false);
+    expect(warning.classList.contains("off")).toBe(true);
+
+    // Switching on checks right away
+    toggle.click();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(settings.getAdblockDetection()).toBe(true);
+    expect(warning.classList.contains("off")).toBe(false);
+    expect(probes).toBe(AD_TEST_URLS.length);
+    expect(actionBtn.classList.contains("adblock")).toBe(true);
+    expect(actionBtn.hasAttribute("href")).toBe(false);
+
+    // Switching off again restores the button
+    toggle.click();
+    expect(settings.getAdblockDetection()).toBe(false);
+    expect(warning.classList.contains("off")).toBe(true);
+    expect(actionBtn.classList.contains("adblock")).toBe(false);
+    expect(actionBtn.getAttribute("href")).toBe(href);
   });
 });
 

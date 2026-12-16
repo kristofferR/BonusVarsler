@@ -49,7 +49,7 @@ Denne utvidelsen løser problemet: Du handler som vanlig, og får et varsel når
 - **Minimerbar** — Klikk på headeren for å minimere, klikk igjen for å utvide
 - **Lys/mørk modus** — Følger systemet ditt, eller velg manuelt
 - **Skjul per nettsted** — Får du ikke bonus hos favorittbutikken? Skjul varselet der permanent
-- **Adblocker-advarsel** — Bonus-tracking fungerer ikke med adblocker, så du får beskjed
+- **Adblocker-advarsel** — Bonus-tracking fungerer ikke med adblocker, så du får beskjed (sjekken kan slås av i innstillingene)
 - **Påminnelse på bonusportalen** — Ekstra varsel på bonusportalen så du ikke glemmer å klikke riktig
 
 ---
@@ -105,7 +105,7 @@ Bare surf som vanlig. Når du besøker en nettbutikk som gir bonus, dukker varse
 **Tips:**
 - **Dra varselet** til hjørnet du foretrekker — den husker posisjonen
 - **Klikk headeren** for å minimere/utvide
-- **Tannhjulet** åpner innstillinger (tema, start minimert, skjulte sider)
+- **Tannhjulet** åpner innstillinger (tema, start minimert, adblocker-sjekk, skjulte sider)
 - **"Ikke vis på denne siden"** skjuler varselet permanent for det nettstedet
 - **Spenn** krediterer kjøp til SpennID-en din (9 siffer, øverst på profilen i Spenn-appen). Første gang ber varselet om den, og den lagres bare lokalt. Du kan endre den under tannhjulet eller på innstillingssiden.
 
