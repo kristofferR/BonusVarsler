@@ -88,6 +88,9 @@ const KEYS = {
   language: "BonusVarsler_Language",
   enabledServices: "BonusVarsler_EnabledServices",
   spennId: "BonusVarsler_SpennId",
+  blockyUrl: "BonusVarsler_BlockyUrl",
+  blockyDuration: "BonusVarsler_BlockyDuration",
+  blockyGroups: "BonusVarsler_BlockyGroups",
 };
 
 // Messages cache & state
@@ -671,6 +674,129 @@ function initSpennId(initialSpennId) {
   });
 }
 
+// Initialize Blocky DNS settings
+function initBlocky(initialData) {
+  const urlInput = document.getElementById("blocky-url-input");
+  const durationInput = document.getElementById("blocky-duration-input");
+  const groupsInput = document.getElementById("blocky-groups-input");
+  const saveBtn = document.getElementById("blocky-save-btn");
+  if (!urlInput || !durationInput || !groupsInput || !saveBtn) return;
+
+  urlInput.value = (typeof initialData?.[KEYS.blockyUrl] === "string" && initialData[KEYS.blockyUrl]) || "";
+  const storedDuration = initialData?.[KEYS.blockyDuration];
+  durationInput.value = typeof storedDuration === "string" ? storedDuration : "5m";
+  groupsInput.value = (typeof initialData?.[KEYS.blockyGroups] === "string" && initialData[KEYS.blockyGroups]) || "";
+
+  // Same rules as normalizeBlockyUrl / normalizeBlockyDuration in src/core/blocky.ts
+  function normalizeBlockyUrl(raw) {
+    const trimmed = String(raw).trim();
+    if (!trimmed) return "";
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    let pathname = parsed.pathname.replace(/\/+$/, "");
+    pathname = pathname.replace(/\/api\/blocking(?:\/(?:disable|enable|status))?$/i, "");
+    pathname = pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${pathname}`;
+  }
+
+  function normalizeBlockyDuration(raw) {
+    const trimmed = String(raw).trim().toLowerCase();
+    if (!trimmed) return "";
+    if (!/^(?:\d+(?:ms|s|m|h))+$/.test(trimmed) || !/[1-9]/.test(trimmed)) {
+      return null;
+    }
+    return trimmed;
+  }
+
+  async function save() {
+    const normalizedUrl = normalizeBlockyUrl(urlInput.value);
+    if (normalizedUrl === null) {
+      showStatus(i18n("blockyUrlInvalid"));
+      return;
+    }
+
+    const normalizedDuration = normalizeBlockyDuration(durationInput.value);
+    if (normalizedDuration === null) {
+      showStatus(i18n("blockyDurationInvalid"));
+      return;
+    }
+
+    const normalizedGroups = groupsInput.value
+      .split(",")
+      .map((g) => g.trim())
+      .filter(Boolean)
+      .join(",");
+
+    urlInput.value = normalizedUrl;
+    durationInput.value = normalizedDuration;
+    groupsInput.value = normalizedGroups;
+
+    if (!normalizedUrl) {
+      try {
+        await browser.storage.local.remove(KEYS.blockyUrl);
+        await browser.storage.local.remove(KEYS.blockyGroups);
+        await browser.storage.local.set({ [KEYS.blockyDuration]: normalizedDuration });
+        showStatus(i18n("blockyRemoved"));
+      } catch {
+        console.error("Failed to remove Blocky settings");
+      }
+      return;
+    }
+
+    // Request host permission BEFORE any storage await so Firefox preserves the
+    // user-gesture context, and omit port because Firefox match patterns ignore ports.
+    let permissionPromise = null;
+    try {
+      if (browser.permissions?.request) {
+        const { protocol, hostname } = new URL(normalizedUrl);
+        permissionPromise = browser.permissions.request({
+          origins: [`${protocol}//${hostname}/*`],
+        });
+      }
+    } catch {
+      permissionPromise = null;
+    }
+
+    if (permissionPromise) {
+      try {
+        await permissionPromise;
+      } catch {
+        // Best-effort: Blocky servers with CORS headers still work without host permission
+      }
+    }
+
+    try {
+      const payload = {
+        [KEYS.blockyUrl]: normalizedUrl,
+        [KEYS.blockyDuration]: normalizedDuration,
+      };
+      if (normalizedGroups) {
+        payload[KEYS.blockyGroups] = normalizedGroups;
+      }
+      await browser.storage.local.set(payload);
+      if (!normalizedGroups) {
+        await browser.storage.local.remove(KEYS.blockyGroups);
+      }
+      showStatus(i18n("blockySaved"));
+    } catch {
+      console.error("Failed to save Blocky settings");
+    }
+  }
+
+  saveBtn.addEventListener("click", save);
+  [urlInput, durationInput, groupsInput].forEach((input) => {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") save();
+    });
+  });
+}
+
 // Initialize clear cache
 function initClearCache() {
   document.getElementById("clear-cache").addEventListener("click", async () => {
@@ -726,6 +852,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     KEYS.position,
     KEYS.enabledServices,
     KEYS.spennId,
+    KEYS.blockyUrl,
+    KEYS.blockyDuration,
+    KEYS.blockyGroups,
     KEYS.hiddenSites,
     KEYS.blacklistedSites,
     KEYS.feedServices,
@@ -751,6 +880,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initPosition(initialData[KEYS.position]);
   await initServices(initialData[KEYS.enabledServices] ?? null);
   initSpennId(initialData[KEYS.spennId]);
+  initBlocky(initialData);
   initHiddenSites(initialData[KEYS.hiddenSites]);
   await initBlacklistedSites(initialData[KEYS.blacklistedSites]);
   initClearCache();

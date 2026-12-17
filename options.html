@@ -88,6 +88,19 @@
       </section>
 
       <section class="setting-group">
+        <h2 id="blocky-heading" data-i18n="blockyLabel">Blocky DNS</h2>
+        <p class="setting-description" data-i18n="blockyDescription">Viser en knapp for å midlertidig deaktivere Blocky når en adblocker oppdages.</p>
+        <div class="blocky-form">
+          <input type="url" id="blocky-url-input" aria-labelledby="blocky-heading" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.2:4000" data-i18n-placeholder="blockyUrlPlaceholder" class="blacklist-input">
+          <div class="blocky-form-row">
+            <input type="text" id="blocky-duration-input" autocomplete="off" spellcheck="false" placeholder="5m" data-i18n-aria="blockyDurationLabel" class="blacklist-input blocky-duration-field">
+            <input type="text" id="blocky-groups-input" autocomplete="off" spellcheck="false" placeholder="Grupper (valgfritt, f.eks. ads)" data-i18n-placeholder="blockyGroupsPlaceholder" data-i18n-aria="blockyGroupsLabel" class="blacklist-input">
+            <button class="btn btn-secondary" id="blocky-save-btn" data-i18n="spennIdSave">Lagre</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="setting-group">
         <h2 data-i18n="hiddenSites">Skjulte sider</h2>
         <div id="hidden-sites-container">
           <p class="no-hidden-sites" data-i18n="noHiddenSites">Ingen sider er skjult.</p>

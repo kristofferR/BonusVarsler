@@ -1,7 +1,6 @@
-"use strict";
 (() => {
   // src/storage/local-session-storage.ts
-  var LocalSessionStorage = class {
+  class LocalSessionStorage {
     get(key) {
       try {
         return sessionStorage.getItem(key);
@@ -12,14 +11,13 @@
     set(key, value) {
       try {
         sessionStorage.setItem(key, value);
-      } catch {
-      }
+      } catch {}
     }
-  };
+  }
   var localSessionStorageInstance = null;
   function getLocalSessionStorage() {
     if (!localSessionStorageInstance) {
-      localSessionStorageInstance = new LocalSessionStorage();
+      localSessionStorageInstance = new LocalSessionStorage;
     }
     return localSessionStorageInstance;
   }
@@ -28,11 +26,12 @@
   function getBrowserAPI() {
     return typeof browser !== "undefined" ? browser : chrome;
   }
-  var ExtensionStorage = class {
+
+  class ExtensionStorage {
     async get(key, defaultValue) {
       try {
         const result = await getBrowserAPI().storage.local.get(key);
-        return result[key] !== void 0 ? result[key] : defaultValue;
+        return result[key] !== undefined ? result[key] : defaultValue;
       } catch {
         return defaultValue;
       }
@@ -40,14 +39,12 @@
     async set(key, value) {
       try {
         await getBrowserAPI().storage.local.set({ [key]: value });
-      } catch {
-      }
+      } catch {}
     }
     async remove(keys) {
       try {
         await getBrowserAPI().storage.local.remove(keys);
-      } catch {
-      }
+      } catch {}
     }
     async getMany(keys) {
       if (keys.length === 0) {
@@ -89,11 +86,11 @@
         throw new Error(response?.error || "Feed cache clear failed");
       }
     }
-  };
+  }
   var extensionStorageInstance = null;
   function getExtensionStorage() {
     if (!extensionStorageInstance) {
-      extensionStorageInstance = new ExtensionStorage();
+      extensionStorageInstance = new ExtensionStorage;
     }
     return extensionStorageInstance;
   }
@@ -113,12 +110,10 @@
     if (typeof storage.getMany === "function") {
       return await storage.getMany(keys);
     }
-    const entries = await Promise.all(
-      keys.map(async (key) => [key, await storage.get(key, void 0)])
-    );
+    const entries = await Promise.all(keys.map(async (key) => [key, await storage.get(key, undefined)]));
     const result = {};
     for (const [key, value] of entries) {
-      if (value !== void 0) {
+      if (value !== undefined) {
         result[key] = value;
       }
     }
@@ -128,19 +123,15 @@
   // src/config/constants.ts
   var CONFIG = {
     feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
-    cacheDuration: 48 * 60 * 60 * 1e3,
-    // 48 hours
-    fallbackCacheDuration: 60 * 60 * 1e3,
-    // 1 hour: how often to retry GitHub while it is unreachable
-    messageDuration: 10 * 60 * 1e3,
-    // 10 minutes
+    cacheDuration: 48 * 60 * 60 * 1000,
+    fallbackCacheDuration: 60 * 60 * 1000,
+    messageDuration: 10 * 60 * 1000,
     pageVisitsBeforeCooldown: 3,
-    // Start cooldown after this many page visits per site
     maxRetries: 5,
-    retryDelays: [100, 500, 1e3, 2e3, 4e3],
-    // Exponential backoff
-    adblockTimeout: 3e3
-    // 3 seconds timeout for adblock checks
+    retryDelays: [100, 500, 1000, 2000, 4000],
+    adblockTimeout: 3000,
+    blockyTimeout: 5000,
+    blockyStatusTimeout: 2000
   };
   var STORAGE_KEYS = {
     feedData: "BonusVarsler_FeedData_v1",
@@ -164,6 +155,9 @@
     setupComplete: "BonusVarsler_SetupComplete",
     setupShowCount: "BonusVarsler_SetupShowCount",
     spennId: "BonusVarsler_SpennId",
+    blockyUrl: "BonusVarsler_BlockyUrl",
+    blockyDuration: "BonusVarsler_BlockyDuration",
+    blockyGroups: "BonusVarsler_BlockyGroups",
     version: "BonusVarsler_Version"
   };
   var SETTINGS_STORAGE_KEYS = [
@@ -178,16 +172,16 @@
     STORAGE_KEYS.setupComplete,
     STORAGE_KEYS.setupShowCount,
     STORAGE_KEYS.spennId,
-    STORAGE_KEYS.language
+    STORAGE_KEYS.language,
+    STORAGE_KEYS.blockyUrl,
+    STORAGE_KEYS.blockyDuration,
+    STORAGE_KEYS.blockyGroups
   ];
   var FEED_BUCKET_COUNT = 32;
   function getFeedBucketKey(index) {
     return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
   }
-  var ALL_FEED_BUCKET_KEYS = Array.from(
-    { length: FEED_BUCKET_COUNT },
-    (_, index) => getFeedBucketKey(index)
-  );
+  var ALL_FEED_BUCKET_KEYS = Array.from({ length: FEED_BUCKET_COUNT }, (_, index) => getFeedBucketKey(index));
   var ALL_FEED_CACHE_KEYS = [
     STORAGE_KEYS.feedData,
     STORAGE_KEYS.feedTime,
@@ -263,7 +257,6 @@
       reminderDomain: "onlineshopping.flysas.com",
       cashbackPathPatterns: ["/nb-NO/butikker"],
       color: "#0F1E82",
-      // EuroBonus points are typically worth 7-11 øre on award flights
       pointValueNok: 0.1,
       defaultEnabled: false
     },
@@ -303,7 +296,7 @@
     },
     lofavor: {
       id: "lofavor",
-      name: "LOfav\xF8r",
+      name: "LOfavør",
       clickthroughUrl: "https://www.lofavor.no/{urlName}",
       color: "#66083c",
       defaultEnabled: false,
@@ -312,8 +305,6 @@
     logbuy: {
       id: "logbuy",
       name: "Visma LogBuy",
-      // CustomerId=101274 is the public browser-extension LogBuy account identifier
-      // from the official extension, not a per-user secret.
       clickthroughUrl: "https://www.mylogbuy.com/WebPages/ShowDeal/Default.aspx?SupplierInfoId={urlName}&ContentSet=B2C&CustomerId=101274",
       reminderDomain: "mylogbuy.com",
       cashbackPathPatterns: ["/WebPages/ShowDeal/"],
@@ -322,10 +313,9 @@
     },
     spareborsen: {
       id: "spareborsen",
-      name: "Spareb\xF8rsen",
+      name: "Sparebørsen",
       clickthroughUrl: "https://spareborsen.no/partnere/{urlName}",
       reminderDomain: "spareborsen.no",
-      // Store pages; the default /cashback/, /shop/, /reward/ prefixes don't exist on spareborsen.no
       cashbackPathPatterns: ["/partnere/"],
       color: "#B8903A",
       defaultEnabled: false
@@ -341,11 +331,8 @@
     spenn: {
       id: "spenn",
       name: "Spenn",
-      // Spenn's public Refunder click endpoint (site= is Spenn's Norwegian Refunder site,
-      // shared by every store). {spennId} is filled with the user's own SpennID on click.
       clickthroughUrl: "https://spenn.refunder.com/click?site=4aefb3fa-6549-11ef-be75-0aaed722973b&store={urlName}&source=browser-extension&spennId={spennId}",
       color: "#E51E4F",
-      // REMA 1000 redeems 100 Spenn for 10 kr, its stated minimum value
       pointValueNok: 0.1,
       defaultEnabled: false
     }
@@ -363,7 +350,7 @@
   }
   function fnv1a32(str) {
     let hash = 2166136261;
-    for (let i = 0; i < str.length; i++) {
+    for (let i = 0;i < str.length; i++) {
       hash ^= str.charCodeAt(i);
       hash = Math.imul(hash, 16777619);
     }
@@ -371,7 +358,7 @@
   }
   function djb2Hash32(str) {
     let hash = 5381;
-    for (let i = 0; i < str.length; i++) {
+    for (let i = 0;i < str.length; i++) {
       hash = (hash << 5) + hash + str.charCodeAt(i) | 0;
     }
     return hash >>> 0;
@@ -379,7 +366,7 @@
   function testNormalizedHostInBloom(rawBytes, normalizedHost) {
     const h1 = fnv1a32(normalizedHost);
     const h2 = djb2Hash32(normalizedHost) | 1;
-    for (let i = 0; i < BLOOM_HASHES; i++) {
+    for (let i = 0;i < BLOOM_HASHES; i++) {
       const bit = h1 + Math.imul(i, h2) & BLOOM_MASK;
       if ((rawBytes.charCodeAt(bit >>> 3) & 1 << (bit & 7)) === 0) {
         return false;
@@ -389,10 +376,10 @@
   }
   function getOwnAlias(domainAliases, host) {
     if (!Object.hasOwn(domainAliases, host)) {
-      return void 0;
+      return;
     }
     const value = domainAliases[host];
-    return typeof value === "string" && value.length > 0 ? value : void 0;
+    return typeof value === "string" && value.length > 0 ? value : undefined;
   }
   function mightContainHost(bloomBase64, host, domainAliases) {
     if (typeof bloomBase64 !== "string" || bloomBase64.length !== BLOOM_BASE64_LENGTH) {
@@ -412,14 +399,14 @@
     if (testNormalizedHostInBloom(rawBytes, noWww)) {
       return true;
     }
-    const aliasedHost = getOwnAlias(domainAliases, host) ?? (lower !== host ? getOwnAlias(domainAliases, lower) : void 0);
+    const aliasedHost = getOwnAlias(domainAliases, host) ?? (lower !== host ? getOwnAlias(domainAliases, lower) : undefined);
     if (aliasedHost) {
       const aliasNormalized = stripWww(aliasedHost);
       if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
         return true;
       }
     }
-    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : undefined;
     if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
       const aliasNormalized = stripWww(aliasedNoWww);
       if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
@@ -435,14 +422,14 @@
     const lower = currentHost.toLowerCase();
     const noWww = stripWww(lower);
     const indices = [fnv1a32(noWww) % FEED_BUCKET_COUNT];
-    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : undefined);
     if (aliasedHost) {
       const aliasIdx = bucketIndexForHost(aliasedHost);
       if (!indices.includes(aliasIdx)) {
         indices.push(aliasIdx);
       }
     }
-    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : undefined;
     if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
       const aliasIdx = bucketIndexForHost(aliasedNoWww);
       if (!indices.includes(aliasIdx)) {
@@ -458,9 +445,10 @@
   // src/core/page-gate.ts
   var DEFAULT_CASHBACK_PATHS = ["/cashback/", "/shop/", "/reward/"];
   var ALL_FALLBACK_SERVICE_IDS = Object.keys(SERVICES_FALLBACK);
-  var FALLBACK_REMINDER_BY_HOST = /* @__PURE__ */ new Map();
+  var FALLBACK_REMINDER_BY_HOST = new Map;
   for (const service of Object.values(SERVICES_FALLBACK)) {
-    if (!service.reminderDomain) continue;
+    if (!service.reminderDomain)
+      continue;
     for (const host of [service.reminderDomain, "www." + service.reminderDomain]) {
       const existing = FALLBACK_REMINDER_BY_HOST.get(host);
       if (existing) {
@@ -473,7 +461,9 @@
   function checkHostIndexValue(hostIndex, currentHost, domainAliases) {
     let has;
     if (typeof hostIndex === "string") {
-      if (hostIndex.length < 2 || !hostIndex.startsWith("\n") || !hostIndex.endsWith("\n")) {
+      if (hostIndex.length < 2 || !hostIndex.startsWith(`
+`) || !hostIndex.endsWith(`
+`)) {
         return null;
       }
       has = (candidate) => hostIndex.includes(`
@@ -493,14 +483,14 @@ ${candidate}
     if (currentHost !== lower && has(currentHost)) {
       return true;
     }
-    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+    const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : undefined);
     if (aliasedHost) {
       const aliasNoWww = stripWww(aliasedHost);
       if (has(aliasedHost) || has(aliasNoWww) || has("www." + aliasNoWww)) {
         return true;
       }
     }
-    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+    const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : undefined;
     if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
       const aliasNoWww = stripWww(aliasedNoWww);
       if (has(aliasedNoWww) || has(aliasNoWww) || has("www." + aliasNoWww)) {
@@ -528,9 +518,11 @@ ${candidate}
     }
     for (const serviceId of enabledServices) {
       const service = services[serviceId];
-      if (!service?.reminderDomain) continue;
+      if (!service?.reminderDomain)
+        continue;
       const isServiceDomain = currentHost === service.reminderDomain || currentHost === "www." + service.reminderDomain;
-      if (!isServiceDomain) continue;
+      if (!isServiceDomain)
+        continue;
       const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
       if (patterns.some((pattern) => pathname.startsWith(pattern))) {
         return { isOnPage: true, service };
@@ -605,7 +597,8 @@ ${candidate}
     const messageShownTime = sessionStorage2.get(messageShownKey);
     if (messageShownTime) {
       const elapsed = Date.now() - parseInt(messageShownTime, 10);
-      if (elapsed < CONFIG.messageDuration) return true;
+      if (elapsed < CONFIG.messageDuration)
+        return true;
     }
     return false;
   }
@@ -641,7 +634,6 @@ ${candidate}
 
   // src/platform/extension.ts
   (async function() {
-    "use strict";
     if (window.top !== window.self) {
       return;
     }

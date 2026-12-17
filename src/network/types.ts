@@ -3,6 +3,8 @@
  * Abstracts extension background messaging and GM.xmlHttpRequest
  */
 
+import type { BlockyStatus } from "../core/blocky.js";
+
 export interface FetchResponse {
   ok: boolean;
   status: number;
@@ -12,6 +14,11 @@ export interface FetchResponse {
 export type ConditionalFeedResult<T> =
   | { notModified: true; etag: string | null }
   | { notModified: false; feed: T; etag: string | null; fromFallback?: boolean };
+
+export interface BlockyDisableResult {
+  ok: boolean;
+  error?: string;
+}
 
 export interface FetchAdapter {
   /**
@@ -52,4 +59,15 @@ export interface FetchAdapter {
    * Absent on platforms without such a context.
    */
   checkUrlBlockedOutsidePage?(url: string, signal?: AbortSignal): Promise<boolean>;
+
+  /**
+   * Query Blocky's current blocking status via GET /api/blocking/status.
+   * Returns null if unreachable or unreadable.
+   */
+  getBlockyStatus(baseUrl: string): Promise<BlockyStatus | null>;
+
+  /**
+   * Temporarily disable Blocky DNS ad-blocking via its REST API.
+   */
+  disableBlocky(baseUrl: string, duration?: string, groups?: string): Promise<BlockyDisableResult>;
 }

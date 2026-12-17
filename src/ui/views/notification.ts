@@ -21,9 +21,15 @@ import {
 } from "../components/shadow-host.js";
 import { getLogoIconForService, SETTINGS_ICON_URI } from "../components/icons.js";
 import { makeCornerDraggable, type CleanupFunction } from "../components/draggable.js";
-import { detectAdblock } from "../../core/adblock-detection.js";
+import { checkBannerIds, detectAdblock } from "../../core/adblock-detection.js";
 import { resolveClickthroughUrl, restoreActionButtonHref } from "../utils/clickthrough.js";
 import { fillSpennId, needsSpennId, normalizeSpennId } from "../../core/spenn-id.js";
+import {
+  DEFAULT_BLOCKY_DURATION,
+  isBlockyBlockingActive,
+  normalizeBlockyDuration,
+  normalizeBlockyUrl,
+} from "../../core/blocky.js";
 
 export interface NotificationOptions {
   match: MatchResult;
@@ -112,6 +118,53 @@ export function createNotification(options: NotificationOptions): HTMLElement {
     content
   );
 
+  // Disable Blocky pill inside the "Adblocker funnet!" button (shown when adblock is detected and Blocky URL is configured)
+  const blockyAction = document.createElement("span");
+  blockyAction.className = "blocky-action";
+  blockyAction.setAttribute("role", "button");
+  blockyAction.setAttribute("tabindex", "0");
+  blockyAction.hidden = true;
+  actionBtn.appendChild(blockyAction);
+
+  const blockyStatus = document.createElement("span");
+  blockyStatus.className = "blocky-status";
+  blockyStatus.setAttribute("aria-live", "polite");
+  blockyStatus.hidden = true;
+
+  let isDisablingBlocky = false;
+  let blockyActive: boolean | null = null;
+  let blockyConfigGen = 0;
+
+  const getBlockyUrl = (): string | null => settings.getBlockyUrl?.() ?? null;
+  const getBlockyDuration = (): string => settings.getBlockyDuration?.() ?? DEFAULT_BLOCKY_DURATION;
+  const getBlockyGroups = (): string => settings.getBlockyGroups?.() ?? "";
+
+  const getBlockyButtonLabel = (): string => {
+    const duration = getBlockyDuration();
+    return duration
+      ? i18n.getMessage("disableBlockyFor", duration)
+      : i18n.getMessage("disableBlocky");
+  };
+
+  const updateBlockyButton = () => {
+    const hasBlocky = Boolean(getBlockyUrl());
+    const isAdblocked = actionBtn.classList.contains("adblock");
+    if (hasBlocky && isAdblocked && blockyActive !== false) {
+      actionBtn.classList.add("has-blocky");
+      if (!isDisablingBlocky) {
+        blockyAction.textContent = getBlockyButtonLabel();
+      }
+      blockyAction.hidden = false;
+    } else {
+      actionBtn.classList.remove("has-blocky", "blocky-busy");
+      blockyAction.hidden = true;
+      if (!isAdblocked) {
+        blockyStatus.hidden = true;
+        blockyStatus.classList.remove("error");
+      }
+    }
+  };
+
   // Hide site link
   const hideSiteLink = document.createElement("span");
   hideSiteLink.className = "hide-site";
@@ -129,11 +182,13 @@ export function createNotification(options: NotificationOptions): HTMLElement {
     content.appendChild(spennIdField.element);
   }
   content.appendChild(actionBtn);
+  content.appendChild(blockyStatus);
   content.appendChild(hideSiteLink);
   body.appendChild(content);
 
   // Settings panel is built lazily on first open to avoid ~80 idle DOM nodes
   let settingsPanel: HTMLDivElement | null = null;
+  let lastBlockyUrl = getBlockyUrl();
 
   // Info link
   const infoLink = document.createElement("a");
@@ -188,12 +243,34 @@ export function createNotification(options: NotificationOptions): HTMLElement {
   });
   document.addEventListener("keydown", handleKeydown);
 
+  let triggerBlockyUrlRecheck: (() => void) | null = null;
+
   // Settings toggle
   const openSettings = (e: Event) => {
     e.stopPropagation();
     if (!settingsPanel) {
-      settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container, (enabled) =>
-        onAdblockDetectionChange?.(enabled)
+      settingsPanel = createSettingsPanel(
+        settings,
+        services,
+        i18n,
+        shadowHost,
+        container,
+        (enabled) => onAdblockDetectionChange?.(enabled),
+        () => {
+          const currentBlockyUrl = getBlockyUrl();
+          if (currentBlockyUrl !== lastBlockyUrl) {
+            lastBlockyUrl = currentBlockyUrl;
+            blockyConfigGen++;
+            isDisablingBlocky = false;
+            actionBtn.classList.remove("blocky-busy");
+            blockyActive = null;
+            if (triggerBlockyUrlRecheck && settings.getAdblockDetection()) {
+              triggerBlockyUrlRecheck();
+              return;
+            }
+          }
+          updateBlockyButton();
+        }
       );
       body.appendChild(settingsPanel);
     }
@@ -266,6 +343,7 @@ export function createNotification(options: NotificationOptions): HTMLElement {
         actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
       }
       restoreActionButtonHref(actionBtn, "");
+      updateBlockyButton();
     };
 
     const clearAdblockWarning = () => {
@@ -275,12 +353,47 @@ export function createNotification(options: NotificationOptions): HTMLElement {
         actionBtn.childNodes[0].textContent = originalText;
       }
       restoreActionButtonHref(actionBtn, originalHref);
+      updateBlockyButton();
     };
 
-    const handleRecheck = async (e: Event) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (isClosed || isChecking) return;
+    const checkBlockingState = async (
+      signal: AbortSignal,
+      skipUrlProbesOnNullStatus = false
+    ): Promise<{ blocked: boolean; blockyActive: boolean | null }> => {
+      const blockyUrl = getBlockyUrl();
+      if (blockyUrl && typeof fetcher.getBlockyStatus === "function") {
+        const status = await fetcher.getBlockyStatus(blockyUrl);
+        if (isClosed || signal.aborted) {
+          return { blocked: false, blockyActive: null };
+        }
+        if (status !== null) {
+          const active = isBlockyBlockingActive(status, getBlockyGroups());
+          if (active) {
+            // Skip AD_TEST_URLS probes while Blocky is active so the browser/OS
+            // doesn't cache Blocky's 0.0.0.0 response (default 6h blockTTL).
+            return { blocked: true, blockyActive: true };
+          }
+          // Blocky confirmed blocking is off; only check DOM baits for browser adblockers
+          // so any stale DNS cache entries for AD_TEST_URLS don't cause false positives.
+          const bannerBlocked = await checkBannerIds(signal);
+          return { blocked: bannerBlocked, blockyActive: false };
+        }
+        if (skipUrlProbesOnNullStatus) {
+          // Disable already succeeded with a verified HTTP 2xx; keep Blocky state unknown
+          // and check only DOM baits so cached DNS answers don't trigger a false positive.
+          const bannerBlocked = await checkBannerIds(signal);
+          return { blocked: bannerBlocked, blockyActive: null };
+        }
+      }
+      const blocked = await detectAdblock(fetcher, signal);
+      return { blocked, blockyActive: null };
+    };
+
+    const runAdblockRecheck = async (
+      force = false,
+      skipUrlProbesOnNullStatus = false
+    ): Promise<boolean> => {
+      if (isClosed || (!force && isChecking)) return false;
       isChecking = true;
 
       if (actionBtn.childNodes[0]) {
@@ -290,24 +403,44 @@ export function createNotification(options: NotificationOptions): HTMLElement {
 
       const controller = startAdblockController();
       try {
-        const isBlocked = await detectAdblock(fetcher, controller.signal);
-        if (isClosed || controller.signal.aborted) return;
+        const state = await checkBlockingState(controller.signal, skipUrlProbesOnNullStatus);
+        if (isClosed || controller.signal.aborted) return false;
+        blockyActive = state.blockyActive;
 
-        if (isBlocked) {
+        if (state.blocked) {
           showAdblockWarning();
         } else {
           clearAdblockWarning();
         }
+        return state.blocked;
       } catch {
-        if (isClosed || controller.signal.aborted) return;
+        if (isClosed || controller.signal.aborted) return false;
         // On error, restore original state
+        blockyActive = null;
         clearAdblockWarning();
+        return false;
       } finally {
-        isChecking = false;
-        if (!isClosed) {
-          recheckIcon.classList.remove("spinning");
+        if (adblockController === controller) {
+          isChecking = false;
+          if (!isClosed) {
+            recheckIcon.classList.remove("spinning");
+          }
         }
       }
+    };
+
+    triggerBlockyUrlRecheck = () => {
+      blockyStatus.hidden = true;
+      blockyStatus.classList.remove("error");
+      void runAdblockRecheck(true);
+    };
+
+    const handleRecheck = async (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      blockyStatus.hidden = true;
+      blockyStatus.classList.remove("error");
+      await runAdblockRecheck();
     };
 
     recheckIcon.addEventListener("click", handleRecheck);
@@ -317,12 +450,72 @@ export function createNotification(options: NotificationOptions): HTMLElement {
       }
     });
 
+    const handleDisableBlocky = async () => {
+      const blockyUrl = getBlockyUrl();
+      if (!blockyUrl || isDisablingBlocky || isClosed || typeof fetcher.disableBlocky !== "function") return;
+
+      const opGen = blockyConfigGen;
+      isDisablingBlocky = true;
+      actionBtn.classList.add("blocky-busy");
+      blockyAction.textContent = i18n.getMessage("disablingBlocky");
+      blockyStatus.hidden = true;
+      blockyStatus.classList.remove("error");
+
+      const result = await fetcher.disableBlocky(
+        blockyUrl,
+        getBlockyDuration(),
+        getBlockyGroups()
+      );
+      if (isClosed || opGen !== blockyConfigGen) return;
+
+      if (result.ok) {
+        // Brief pause before checking status so Blocky finishes applying the change
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        if (isClosed || opGen !== blockyConfigGen) return;
+        const stillBlocked = await runAdblockRecheck(true, true);
+        if (isClosed || opGen !== blockyConfigGen) return;
+        isDisablingBlocky = false;
+        actionBtn.classList.remove("blocky-busy");
+        blockyAction.textContent = getBlockyButtonLabel();
+        if (stillBlocked) {
+          blockyStatus.textContent = i18n.getMessage("blockyDisabledRecheck");
+          blockyStatus.classList.remove("error");
+          blockyStatus.hidden = false;
+        }
+      } else {
+        isDisablingBlocky = false;
+        actionBtn.classList.remove("blocky-busy");
+        blockyAction.textContent = getBlockyButtonLabel();
+        blockyStatus.textContent = i18n.getMessage("blockyDisableFailed");
+        blockyStatus.classList.add("error");
+        blockyStatus.hidden = false;
+      }
+    };
+
+    actionBtn.addEventListener("click", (e) => {
+      if (!actionBtn.classList.contains("adblock") || !actionBtn.classList.contains("has-blocky")) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      void handleDisableBlocky();
+    });
+
+    blockyAction.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        void handleDisableBlocky();
+      }
+    });
+
     // Initial adblock check (aborted automatically if closed or recheck starts)
     const runInitialCheck = () => {
       const controller = startAdblockController();
-      detectAdblock(fetcher, controller.signal).then((isBlocked) => {
+      checkBlockingState(controller.signal).then((state) => {
         if (isClosed || controller.signal.aborted) return;
-        if (isBlocked) {
+        blockyActive = state.blockyActive;
+        if (state.blocked) {
           showAdblockWarning();
         }
       }).catch(() => {
@@ -335,6 +528,9 @@ export function createNotification(options: NotificationOptions): HTMLElement {
       if (enabled) {
         runInitialCheck();
       } else {
+        blockyConfigGen++;
+        isDisablingBlocky = false;
+        blockyActive = null;
         adblockController?.abort();
         adblockController = null;
         clearAdblockWarning();
@@ -709,10 +905,12 @@ function createActionButton(
 
   // Click handler
   actionBtn.addEventListener("click", (e) => {
-    // Don't proceed if adblock is detected - shake to indicate disabled
+    // Don't proceed if adblock is detected - shake to indicate disabled (unless Blocky action handles click)
     if (actionBtn.classList.contains("adblock")) {
       e.preventDefault();
-      replayAdblockFeedback();
+      if (!actionBtn.classList.contains("has-blocky")) {
+        replayAdblockFeedback();
+      }
       return;
     }
 
@@ -790,7 +988,8 @@ function createSettingsPanel(
   i18n: I18nAdapter,
   shadowHost: HTMLElement,
   container: HTMLElement,
-  onAdblockDetectionChange: (enabled: boolean) => void
+  onAdblockDetectionChange: (enabled: boolean) => void,
+  onSettingsChanged?: () => void
 ): HTMLDivElement {
   const panel = document.createElement("div");
   panel.className = "settings";
@@ -870,6 +1069,7 @@ function createSettingsPanel(
   panel.appendChild(servicesRow);
   panel.appendChild(settingsGrid);
   panel.appendChild(createAdblockDetectionRow(settings, i18n, onAdblockDetectionChange));
+  panel.appendChild(createBlockySettingsRow(settings, i18n, onSettingsChanged));
 
   // Hidden sites row
   const hiddenSites = settings.getHiddenSites();
@@ -885,10 +1085,97 @@ function createSettingsPanel(
     panel.classList.remove("active");
     const content = panel.parentElement?.querySelector(".content");
     content?.classList.remove("hidden");
+    onSettingsChanged?.();
   });
   panel.appendChild(backLink);
 
   return panel;
+}
+
+function createBlockySettingsRow(
+  settings: Settings,
+  i18n: I18nAdapter,
+  onSettingsChanged?: () => void
+): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "setting-row blocky-settings";
+
+  const label = document.createElement("label");
+  label.className = "setting-label";
+  label.textContent = i18n.getMessage("blockyLabel");
+
+  const inputs = document.createElement("div");
+  inputs.className = "blocky-inputs";
+
+  const urlInput = document.createElement("input");
+  urlInput.className = "spenn-id-input blocky-url-input";
+  urlInput.type = "url";
+  urlInput.autocomplete = "off";
+  urlInput.spellcheck = false;
+  urlInput.placeholder = i18n.getMessage("blockyUrlPlaceholder");
+  urlInput.value = settings.getBlockyUrl?.() ?? "";
+  urlInput.setAttribute("aria-label", i18n.getMessage("blockyUrlLabel"));
+
+  const durationInput = document.createElement("input");
+  durationInput.className = "spenn-id-input blocky-duration-input";
+  durationInput.type = "text";
+  durationInput.autocomplete = "off";
+  durationInput.spellcheck = false;
+  durationInput.placeholder = DEFAULT_BLOCKY_DURATION;
+  durationInput.value = settings.getBlockyDuration?.() ?? DEFAULT_BLOCKY_DURATION;
+  durationInput.setAttribute("aria-label", i18n.getMessage("blockyDurationLabel"));
+
+  const hint = document.createElement("span");
+  hint.className = "spenn-id-hint";
+  hint.setAttribute("aria-live", "polite");
+  const defaultHint = i18n.getMessage("blockyHint");
+  hint.textContent = defaultHint;
+
+  const clearError = () => {
+    urlInput.removeAttribute("aria-invalid");
+    durationInput.removeAttribute("aria-invalid");
+    hint.classList.remove("invalid");
+    hint.textContent = defaultHint;
+  };
+
+  urlInput.addEventListener("input", clearError);
+  durationInput.addEventListener("input", clearError);
+
+  urlInput.addEventListener("change", async () => {
+    const raw = urlInput.value.trim();
+    if (!raw) {
+      await settings.setBlockyUrl(null);
+      onSettingsChanged?.();
+      return;
+    }
+    const normalized = normalizeBlockyUrl(raw);
+    if (!normalized) {
+      urlInput.setAttribute("aria-invalid", "true");
+      hint.classList.add("invalid");
+      hint.textContent = i18n.getMessage("blockyUrlInvalid");
+      return;
+    }
+    urlInput.value = normalized;
+    await settings.setBlockyUrl(normalized);
+    onSettingsChanged?.();
+  });
+
+  durationInput.addEventListener("change", async () => {
+    const normalized = normalizeBlockyDuration(durationInput.value);
+    if (normalized === null) {
+      durationInput.setAttribute("aria-invalid", "true");
+      hint.classList.add("invalid");
+      hint.textContent = i18n.getMessage("blockyDurationInvalid");
+      return;
+    }
+    durationInput.value = normalized;
+    await settings.setBlockyDuration(normalized);
+    onSettingsChanged?.();
+  });
+
+  inputs.append(urlInput, durationInput);
+  row.append(label, inputs, hint);
+  return row;
 }
 
 function createSpennIdSettingsField(settings: Settings, i18n: I18nAdapter): HTMLDivElement {

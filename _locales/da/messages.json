@@ -380,5 +380,62 @@
   },
   "infoInstruction2": {
     "message": "Tjek vilkårene for rabatten"
+  },
+  "disableBlocky": {
+    "message": "Deaktiver Blocky"
+  },
+  "disableBlockyFor": {
+    "message": "Deaktiver Blocky ($DURATION$)",
+    "placeholders": {
+      "duration": {
+        "content": "$1",
+        "example": "5m"
+      }
+    }
+  },
+  "disablingBlocky": {
+    "message": "Deaktiverer Blocky..."
+  },
+  "blockyDisabledRecheck": {
+    "message": "Blocky deaktiveret. Tjek igen eller deaktiver browser-adblocker."
+  },
+  "blockyDisableFailed": {
+    "message": "Kunne ikke nå Blocky"
+  },
+  "blockyLabel": {
+    "message": "Blocky DNS"
+  },
+  "blockyDescription": {
+    "message": "Viser en knap til midlertidigt at deaktivere Blocky, når en adblocker opdages."
+  },
+  "blockyUrlLabel": {
+    "message": "Blocky-adresse"
+  },
+  "blockyUrlPlaceholder": {
+    "message": "http://192.168.1.2:4000"
+  },
+  "blockyDurationLabel": {
+    "message": "Varighed"
+  },
+  "blockyGroupsLabel": {
+    "message": "Grupper"
+  },
+  "blockyGroupsPlaceholder": {
+    "message": "Grupper (valgfrit, f.eks. ads)"
+  },
+  "blockyHint": {
+    "message": "Adresse og varighed (f.eks. 5m, tom = permanent)."
+  },
+  "blockyUrlInvalid": {
+    "message": "Ugyldig adresse. Brug http:// eller https://."
+  },
+  "blockyDurationInvalid": {
+    "message": "Ugyldig varighed. Brug f.eks. 30s, 5m eller 1h."
+  },
+  "blockySaved": {
+    "message": "Blocky-indstillinger gemt"
+  },
+  "blockyRemoved": {
+    "message": "Blocky fjernet"
   }
 }

@@ -421,6 +421,172 @@ if (browser.runtime.onConnect) {
   });
 }
 
+const BLOCKY_STORAGE_KEYS = {
+  url: "BonusVarsler_BlockyUrl",
+  duration: "BonusVarsler_BlockyDuration",
+  groups: "BonusVarsler_BlockyGroups",
+};
+const DEFAULT_BLOCKY_DURATION = "5m";
+const BLOCKY_TIMEOUT_MS = 5000;
+const BLOCKY_STATUS_TIMEOUT_MS = 2000;
+const GO_DURATION_PATTERN = /^(?:\d+(?:ms|s|m|h))+$/;
+
+// Keep validation in sync with sanitizeBlockyBaseUrl in src/core/blocky.ts
+function sanitizeBlockyBaseUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+
+  const pathname = parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${pathname}`;
+}
+
+function buildBlockyDisableUrl(rawUrl, rawDuration, rawGroups) {
+  const baseUrl = sanitizeBlockyBaseUrl(rawUrl);
+  if (!baseUrl) {
+    return null;
+  }
+
+  const endpoint = new URL(`${baseUrl}/api/blocking/disable`);
+
+  if (typeof rawDuration === "string") {
+    const duration = rawDuration.trim().toLowerCase();
+    if (duration) {
+      if (!GO_DURATION_PATTERN.test(duration) || !/[1-9]/.test(duration)) {
+        return null;
+      }
+      endpoint.searchParams.set("duration", duration);
+    }
+  }
+
+  if (typeof rawGroups === "string" && rawGroups.trim()) {
+    const groups = rawGroups
+      .split(",")
+      .map((g) => g.trim())
+      .filter(Boolean)
+      .join(",");
+    if (groups) {
+      endpoint.searchParams.set("groups", groups);
+    }
+  }
+
+  return endpoint;
+}
+
+async function getBlockyStatus() {
+  let stored;
+  try {
+    stored = await browser.storage.local.get([BLOCKY_STORAGE_KEYS.url]);
+  } catch {
+    return { status: null };
+  }
+
+  const baseUrl = sanitizeBlockyBaseUrl(stored[BLOCKY_STORAGE_KEYS.url]);
+  if (!baseUrl) {
+    return { status: null };
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), BLOCKY_STATUS_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${baseUrl}/api/blocking/status`, {
+      method: "GET",
+      mode: "cors",
+      referrerPolicy: "no-referrer",
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return { status: null };
+    }
+    const data = await response.json();
+    if (!data || typeof data.enabled !== "boolean") {
+      return { status: null };
+    }
+    return {
+      status: {
+        enabled: data.enabled,
+        autoEnableInSec:
+          typeof data.autoEnableInSec === "number" ? data.autoEnableInSec : undefined,
+        disabledGroups: Array.isArray(data.disabledGroups)
+          ? data.disabledGroups.filter((g) => typeof g === "string")
+          : undefined,
+      },
+    };
+  } catch {
+    return { status: null };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function disableBlocky() {
+  let stored;
+  try {
+    stored = await browser.storage.local.get([
+      BLOCKY_STORAGE_KEYS.url,
+      BLOCKY_STORAGE_KEYS.duration,
+      BLOCKY_STORAGE_KEYS.groups,
+    ]);
+  } catch {
+    return { ok: false, error: "Storage unavailable" };
+  }
+
+  const rawUrl = stored[BLOCKY_STORAGE_KEYS.url];
+  const rawDuration =
+    stored[BLOCKY_STORAGE_KEYS.duration] !== undefined
+      ? stored[BLOCKY_STORAGE_KEYS.duration]
+      : DEFAULT_BLOCKY_DURATION;
+  const rawGroups = stored[BLOCKY_STORAGE_KEYS.groups] || "";
+
+  const endpoint = buildBlockyDisableUrl(rawUrl, rawDuration, rawGroups);
+  if (!endpoint) {
+    return { ok: false, error: "Invalid Blocky configuration" };
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), BLOCKY_TIMEOUT_MS);
+
+  try {
+    // Always use cors mode so HTTP errors (e.g. 401/403/404) are never mistaken
+    // for success via an opaque no-cors response.
+    const response = await fetch(endpoint.toString(), {
+      method: "GET",
+      mode: "cors",
+      referrerPolicy: "no-referrer",
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return { ok: false, error: `HTTP ${response.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Network error",
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 // Handle messages from content script
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) {
@@ -455,6 +621,20 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "checkUrlBlocked" && AD_TEST_URLS.includes(message.url)) {
     // Adblock probe repeated here when the page's CSP blocked it in the content script.
     probeAdblockUrl(message.url).then((result) => {
+      sendResponse(result);
+    });
+    return true;
+  }
+
+  if (message.type === "getBlockyStatus") {
+    getBlockyStatus().then((result) => {
+      sendResponse(result);
+    });
+    return true;
+  }
+
+  if (message.type === "disableBlocky") {
+    disableBlocky().then((result) => {
       sendResponse(result);
     });
     return true;

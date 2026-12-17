@@ -9,12 +9,10 @@ async function storageGetMany(storage, keys) {
   if (typeof storage.getMany === "function") {
     return await storage.getMany(keys);
   }
-  const entries = await Promise.all(
-    keys.map(async (key) => [key, await storage.get(key, void 0)])
-  );
+  const entries = await Promise.all(keys.map(async (key) => [key, await storage.get(key, undefined)]));
   const result = {};
   for (const [key, value] of entries) {
-    if (value !== void 0) {
+    if (value !== undefined) {
       result[key] = value;
     }
   }
@@ -31,7 +29,8 @@ function getBrowserAPI() {
 function isAbortError(err) {
   return typeof err === "object" && err !== null && "name" in err && err.name === "AbortError";
 }
-var ExtensionFetch = class {
+
+class ExtensionFetch {
   async fetchJSON(url) {
     try {
       const response = await fetch(url);
@@ -43,8 +42,6 @@ var ExtensionFetch = class {
       return null;
     }
   }
-  // URL params are intentionally unused here because the background script manages
-  // feed URLs and handles CORS/fallback logic internally via its own configuration.
   async fetchFeed(_primaryUrl, _fallbackUrl) {
     try {
       const response = await getBrowserAPI().runtime.sendMessage({ type: "fetchFeed" });
@@ -84,7 +81,7 @@ var ExtensionFetch = class {
       return false;
     }
     try {
-      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", signal });
+      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", cache: "no-store", signal });
       return false;
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) {
@@ -104,7 +101,8 @@ var ExtensionFetch = class {
           let done = false;
           const port = api.runtime.connect({ name: "adblockProbe" });
           const finish = (blocked, disconnectPort) => {
-            if (done) return;
+            if (done)
+              return;
             done = true;
             signal?.removeEventListener("abort", onAbort);
             port.onMessage.removeListener(onMessage);
@@ -112,8 +110,7 @@ var ExtensionFetch = class {
             if (disconnectPort) {
               try {
                 port.disconnect();
-              } catch {
-              }
+              } catch {}
             }
             resolve(blocked);
           };
@@ -123,7 +120,7 @@ var ExtensionFetch = class {
             finish(signal?.aborted ? false : blocked, true);
           };
           const onDisconnect = () => {
-            void api.runtime.lastError;
+            api.runtime.lastError;
             finish(false, false);
           };
           port.onMessage.addListener(onMessage);
@@ -151,16 +148,13 @@ var ExtensionFetch = class {
       const response = await new Promise((resolve, reject) => {
         const onAbort = () => resolve(null);
         signal.addEventListener("abort", onAbort, { once: true });
-        request.then(
-          (res) => {
-            signal.removeEventListener("abort", onAbort);
-            resolve(res);
-          },
-          (err) => {
-            signal.removeEventListener("abort", onAbort);
-            reject(err);
-          }
-        );
+        request.then((res) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(res);
+        }, (err) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(err);
+        });
       });
       if (signal.aborted) {
         return false;
@@ -170,11 +164,34 @@ var ExtensionFetch = class {
       return false;
     }
   }
-};
+  async getBlockyStatus(_baseUrl) {
+    try {
+      const response = await getBrowserAPI().runtime.sendMessage({
+        type: "getBlockyStatus"
+      });
+      return response?.status ?? null;
+    } catch {
+      return null;
+    }
+  }
+  async disableBlocky(_baseUrl, _duration, _groups) {
+    try {
+      const response = await getBrowserAPI().runtime.sendMessage({
+        type: "disableBlocky"
+      });
+      if (response?.ok) {
+        return { ok: true };
+      }
+      return { ok: false, error: response?.error || "Request failed" };
+    } catch {
+      return { ok: false, error: "Background script unavailable" };
+    }
+  }
+}
 var instance = null;
 function getExtensionFetch() {
   if (!instance) {
-    instance = new ExtensionFetch();
+    instance = new ExtensionFetch;
   }
   return instance;
 }
@@ -183,7 +200,8 @@ function getExtensionFetch() {
 function getBrowserAPI2() {
   return typeof browser !== "undefined" ? browser : chrome;
 }
-var ExtensionI18n = class {
+
+class ExtensionI18n {
   messages = {};
   loadedLang = null;
   async loadMessages(lang) {
@@ -211,7 +229,7 @@ var ExtensionI18n = class {
       return key;
     }
     let msg = entry.message;
-    if (substitutions !== void 0) {
+    if (substitutions !== undefined) {
       const subs = Array.isArray(substitutions) ? substitutions : [substitutions];
       subs.forEach((sub, index) => {
         const placeholder = `$${index + 1}`;
@@ -227,11 +245,11 @@ var ExtensionI18n = class {
     }
     return msg;
   }
-};
+}
 var instance2 = null;
 function getExtensionI18n() {
   if (!instance2) {
-    instance2 = new ExtensionI18n();
+    instance2 = new ExtensionI18n;
   }
   return instance2;
 }
@@ -239,19 +257,15 @@ function getExtensionI18n() {
 // src/config/constants.ts
 var CONFIG = {
   feedUrl: "https://raw.githubusercontent.com/kristofferR/BonusVarsler/main/sitelist.json",
-  cacheDuration: 48 * 60 * 60 * 1e3,
-  // 48 hours
-  fallbackCacheDuration: 60 * 60 * 1e3,
-  // 1 hour: how often to retry GitHub while it is unreachable
-  messageDuration: 10 * 60 * 1e3,
-  // 10 minutes
+  cacheDuration: 48 * 60 * 60 * 1000,
+  fallbackCacheDuration: 60 * 60 * 1000,
+  messageDuration: 10 * 60 * 1000,
   pageVisitsBeforeCooldown: 3,
-  // Start cooldown after this many page visits per site
   maxRetries: 5,
-  retryDelays: [100, 500, 1e3, 2e3, 4e3],
-  // Exponential backoff
-  adblockTimeout: 3e3
-  // 3 seconds timeout for adblock checks
+  retryDelays: [100, 500, 1000, 2000, 4000],
+  adblockTimeout: 3000,
+  blockyTimeout: 5000,
+  blockyStatusTimeout: 2000
 };
 var STORAGE_KEYS = {
   feedData: "BonusVarsler_FeedData_v1",
@@ -275,6 +289,9 @@ var STORAGE_KEYS = {
   setupComplete: "BonusVarsler_SetupComplete",
   setupShowCount: "BonusVarsler_SetupShowCount",
   spennId: "BonusVarsler_SpennId",
+  blockyUrl: "BonusVarsler_BlockyUrl",
+  blockyDuration: "BonusVarsler_BlockyDuration",
+  blockyGroups: "BonusVarsler_BlockyGroups",
   version: "BonusVarsler_Version"
 };
 var SETTINGS_STORAGE_KEYS = [
@@ -289,16 +306,16 @@ var SETTINGS_STORAGE_KEYS = [
   STORAGE_KEYS.setupComplete,
   STORAGE_KEYS.setupShowCount,
   STORAGE_KEYS.spennId,
-  STORAGE_KEYS.language
+  STORAGE_KEYS.language,
+  STORAGE_KEYS.blockyUrl,
+  STORAGE_KEYS.blockyDuration,
+  STORAGE_KEYS.blockyGroups
 ];
 var FEED_BUCKET_COUNT = 32;
 function getFeedBucketKey(index) {
   return `${STORAGE_KEYS.feedBucketPrefix}${index}`;
 }
-var ALL_FEED_BUCKET_KEYS = Array.from(
-  { length: FEED_BUCKET_COUNT },
-  (_, index) => getFeedBucketKey(index)
-);
+var ALL_FEED_BUCKET_KEYS = Array.from({ length: FEED_BUCKET_COUNT }, (_, index) => getFeedBucketKey(index));
 var ALL_FEED_CACHE_KEYS = [
   STORAGE_KEYS.feedData,
   STORAGE_KEYS.feedTime,
@@ -398,7 +415,6 @@ var SERVICES_FALLBACK = {
     reminderDomain: "onlineshopping.flysas.com",
     cashbackPathPatterns: ["/nb-NO/butikker"],
     color: "#0F1E82",
-    // EuroBonus points are typically worth 7-11 øre on award flights
     pointValueNok: 0.1,
     defaultEnabled: false
   },
@@ -438,7 +454,7 @@ var SERVICES_FALLBACK = {
   },
   lofavor: {
     id: "lofavor",
-    name: "LOfav\xF8r",
+    name: "LOfavør",
     clickthroughUrl: "https://www.lofavor.no/{urlName}",
     color: "#66083c",
     defaultEnabled: false,
@@ -447,8 +463,6 @@ var SERVICES_FALLBACK = {
   logbuy: {
     id: "logbuy",
     name: "Visma LogBuy",
-    // CustomerId=101274 is the public browser-extension LogBuy account identifier
-    // from the official extension, not a per-user secret.
     clickthroughUrl: "https://www.mylogbuy.com/WebPages/ShowDeal/Default.aspx?SupplierInfoId={urlName}&ContentSet=B2C&CustomerId=101274",
     reminderDomain: "mylogbuy.com",
     cashbackPathPatterns: ["/WebPages/ShowDeal/"],
@@ -457,10 +471,9 @@ var SERVICES_FALLBACK = {
   },
   spareborsen: {
     id: "spareborsen",
-    name: "Spareb\xF8rsen",
+    name: "Sparebørsen",
     clickthroughUrl: "https://spareborsen.no/partnere/{urlName}",
     reminderDomain: "spareborsen.no",
-    // Store pages; the default /cashback/, /shop/, /reward/ prefixes don't exist on spareborsen.no
     cashbackPathPatterns: ["/partnere/"],
     color: "#B8903A",
     defaultEnabled: false
@@ -476,11 +489,8 @@ var SERVICES_FALLBACK = {
   spenn: {
     id: "spenn",
     name: "Spenn",
-    // Spenn's public Refunder click endpoint (site= is Spenn's Norwegian Refunder site,
-    // shared by every store). {spennId} is filled with the user's own SpennID on click.
     clickthroughUrl: "https://spenn.refunder.com/click?site=4aefb3fa-6549-11ef-be75-0aaed722973b&store={urlName}&source=browser-extension&spennId={spennId}",
     color: "#E51E4F",
-    // REMA 1000 redeems 100 Spenn for 10 kr, its stated minimum value
     pointValueNok: 0.1,
     defaultEnabled: false
   }
@@ -509,12 +519,74 @@ function mergeServices(feedServices, fallback = SERVICES_FALLBACK) {
   return merged;
 }
 
+// src/core/blocky.ts
+var DEFAULT_BLOCKY_DURATION = "5m";
+var GO_DURATION_PATTERN = /^(?:\d+(?:ms|s|m|h))+$/;
+function sanitizeBlockyBaseUrl(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+  const pathname = parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${pathname}`;
+}
+function normalizeBlockyUrl(raw) {
+  const base = sanitizeBlockyBaseUrl(raw);
+  if (!base) {
+    return null;
+  }
+  const parsed = new URL(base);
+  let pathname = parsed.pathname.replace(/\/+$/, "");
+  pathname = pathname.replace(/\/api\/blocking(?:\/(?:disable|enable|status))?$/i, "");
+  pathname = pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${pathname}`;
+}
+function normalizeBlockyDuration(raw) {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) {
+    return "";
+  }
+  if (!GO_DURATION_PATTERN.test(trimmed)) {
+    return null;
+  }
+  if (!/[1-9]/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+function normalizeBlockyGroups(raw) {
+  return raw.split(",").map((group) => group.trim()).filter(Boolean).join(",");
+}
+function isBlockyBlockingActive(status, configuredGroups = "") {
+  if (status.enabled) {
+    return true;
+  }
+  const required = normalizeBlockyGroups(configuredGroups).split(",").filter(Boolean);
+  if (required.length === 0 || !Array.isArray(status.disabledGroups) || status.disabledGroups.length === 0) {
+    return false;
+  }
+  const disabledSet = new Set(status.disabledGroups);
+  return !required.every((group) => disabledSet.has(group));
+}
+
 // src/core/settings.ts
 var MAX_SITE_POSITIONS = 100;
 function createDefaultSettings() {
   return {
-    hiddenSites: /* @__PURE__ */ new Set(),
-    blacklistedSites: /* @__PURE__ */ new Set(),
+    hiddenSites: new Set,
+    blacklistedSites: new Set,
     theme: DEFAULT_THEME,
     startMinimized: true,
     adblockDetection: true,
@@ -524,10 +596,14 @@ function createDefaultSettings() {
     setupComplete: false,
     setupShowCount: 0,
     spennId: null,
-    language: "no"
+    language: "no",
+    blockyUrl: null,
+    blockyDuration: DEFAULT_BLOCKY_DURATION,
+    blockyGroups: ""
   };
 }
-var Settings = class {
+
+class Settings {
   cache;
   storage;
   currentHost;
@@ -536,11 +612,6 @@ var Settings = class {
     this.storage = storage;
     this.currentHost = currentHost;
   }
-  /**
-   * Run version-based migrations.
-   * Skips storage read entirely when preloadedVersion already matches CURRENT_VERSION.
-   * Returns true if a migration was executed.
-   */
   async runMigrations(preloadedVersion) {
     if (preloadedVersion === CURRENT_VERSION) {
       return false;
@@ -600,12 +671,9 @@ var Settings = class {
     }
     return false;
   }
-  /**
-   * Load all settings from storage in a single batched read (reusing preloaded keys when provided)
-   */
   async load(preloaded) {
     let source = preloaded;
-    if (source === void 0) {
+    if (source === undefined) {
       const initial = await storageGetMany(this.storage, [
         STORAGE_KEYS.version,
         ...SETTINGS_STORAGE_KEYS
@@ -620,10 +688,10 @@ var Settings = class {
       }
     } else {
       const hasPreloadedVersion = STORAGE_KEYS.version in source;
-      const preloadedVersion = hasPreloadedVersion ? source[STORAGE_KEYS.version] ?? null : void 0;
+      const preloadedVersion = hasPreloadedVersion ? source[STORAGE_KEYS.version] ?? null : undefined;
       const migrated = await this.runMigrations(preloadedVersion);
       if (migrated || preloadedVersion !== CURRENT_VERSION) {
-        source = void 0;
+        source = undefined;
       }
     }
     const missingKeys = [];
@@ -635,18 +703,14 @@ var Settings = class {
     const fetched = missingKeys.length > 0 ? await storageGetMany(this.storage, missingKeys) : {};
     const read = (key, defaultValue) => {
       if (source && key in source) {
-        return source[key] !== void 0 ? source[key] : defaultValue;
+        return source[key] !== undefined ? source[key] : defaultValue;
       }
-      return fetched[key] !== void 0 ? fetched[key] : defaultValue;
+      return fetched[key] !== undefined ? fetched[key] : defaultValue;
     };
     const hiddenSitesArray = read(STORAGE_KEYS.hiddenSites, []);
-    this.cache.hiddenSites = new Set(
-      Array.isArray(hiddenSitesArray) ? hiddenSitesArray : []
-    );
+    this.cache.hiddenSites = new Set(Array.isArray(hiddenSitesArray) ? hiddenSitesArray : []);
     const blacklistedSitesArray = read(STORAGE_KEYS.blacklistedSites, []);
-    this.cache.blacklistedSites = new Set(
-      Array.isArray(blacklistedSitesArray) ? blacklistedSitesArray : []
-    );
+    this.cache.blacklistedSites = new Set(Array.isArray(blacklistedSitesArray) ? blacklistedSitesArray : []);
     this.cache.theme = read(STORAGE_KEYS.theme, DEFAULT_THEME) ?? DEFAULT_THEME;
     const rawStartMinimized = read(STORAGE_KEYS.startMinimized, true);
     this.cache.startMinimized = typeof rawStartMinimized === "boolean" ? rawStartMinimized : true;
@@ -663,10 +727,13 @@ var Settings = class {
     this.cache.spennId = typeof rawSpennId === "string" ? rawSpennId : null;
     const rawLanguage = read(STORAGE_KEYS.language, "no");
     this.cache.language = typeof rawLanguage === "string" && rawLanguage.length > 0 ? rawLanguage : "no";
+    const rawBlockyUrl = read(STORAGE_KEYS.blockyUrl, null);
+    this.cache.blockyUrl = typeof rawBlockyUrl === "string" ? rawBlockyUrl : null;
+    const rawBlockyDuration = read(STORAGE_KEYS.blockyDuration, DEFAULT_BLOCKY_DURATION);
+    this.cache.blockyDuration = typeof rawBlockyDuration === "string" ? rawBlockyDuration : DEFAULT_BLOCKY_DURATION;
+    const rawBlockyGroups = read(STORAGE_KEYS.blockyGroups, "");
+    this.cache.blockyGroups = typeof rawBlockyGroups === "string" ? rawBlockyGroups : "";
   }
-  // ==================
-  // Hidden Sites
-  // ==================
   getHiddenSites() {
     return this.cache.hiddenSites;
   }
@@ -682,12 +749,9 @@ var Settings = class {
     }
   }
   async resetHiddenSites() {
-    this.cache.hiddenSites = /* @__PURE__ */ new Set();
+    this.cache.hiddenSites = new Set;
     await this.storage.set(STORAGE_KEYS.hiddenSites, []);
   }
-  // ==================
-  // Blacklisted Sites
-  // ==================
   normalizeHost(host) {
     let h = host.trim().toLowerCase();
     if (h.startsWith("www.")) {
@@ -717,12 +781,9 @@ var Settings = class {
     }
   }
   async resetBlacklistedSites() {
-    this.cache.blacklistedSites = /* @__PURE__ */ new Set();
+    this.cache.blacklistedSites = new Set;
     await this.storage.set(STORAGE_KEYS.blacklistedSites, []);
   }
-  // ==================
-  // Theme
-  // ==================
   getTheme() {
     return this.cache.theme;
   }
@@ -730,9 +791,6 @@ var Settings = class {
     this.cache.theme = theme;
     await this.storage.set(STORAGE_KEYS.theme, theme);
   }
-  // ==================
-  // Start Minimized
-  // ==================
   getStartMinimized() {
     return this.cache.startMinimized;
   }
@@ -740,9 +798,6 @@ var Settings = class {
     this.cache.startMinimized = value;
     await this.storage.set(STORAGE_KEYS.startMinimized, value);
   }
-  // ==================
-  // Adblock Detection
-  // ==================
   getAdblockDetection() {
     return this.cache.adblockDetection;
   }
@@ -750,9 +805,6 @@ var Settings = class {
     this.cache.adblockDetection = value;
     await this.storage.set(STORAGE_KEYS.adblockDetection, value);
   }
-  // ==================
-  // Position
-  // ==================
   getPosition() {
     return this.cache.sitePositions[this.currentHost] || this.cache.position;
   }
@@ -774,9 +826,6 @@ var Settings = class {
     }
     await this.storage.set(STORAGE_KEYS.sitePositions, this.cache.sitePositions);
   }
-  // ==================
-  // Enabled Services
-  // ==================
   getEnabledServices() {
     return this.cache.enabledServices || getDefaultEnabledServices();
   }
@@ -796,10 +845,6 @@ var Settings = class {
     this.cache.enabledServices = updated;
     await this.storage.set(STORAGE_KEYS.enabledServices, updated);
   }
-  /**
-   * Update the in-memory selection without writing storage (e.g. to adopt a selection another
-   * tab persisted, or roll back after a failed write without clobbering that tab's save).
-   */
   cacheEnabledServices(services) {
     this.cache.enabledServices = services;
   }
@@ -807,9 +852,6 @@ var Settings = class {
     this.cache.enabledServices = services;
     await this.storage.set(STORAGE_KEYS.enabledServices, services);
   }
-  // ==================
-  // Setup Complete
-  // ==================
   isSetupComplete() {
     return this.cache.setupComplete;
   }
@@ -820,10 +862,6 @@ var Settings = class {
     this.cache.setupComplete = complete;
     await this.storage.set(STORAGE_KEYS.setupComplete, complete);
   }
-  /**
-   * Verify that first-run setup state was actually persisted to storage.
-   * Used to detect silent GM storage failures in userscript environments.
-   */
   async verifySetupSelection(expectedServices) {
     try {
       const data = await storageGetMany(this.storage, [
@@ -847,19 +885,12 @@ var Settings = class {
     this.cache.setupShowCount++;
     await this.storage.set(STORAGE_KEYS.setupShowCount, this.cache.setupShowCount);
   }
-  // ==================
-  // Language
-  // ==================
   getLanguage() {
     return this.cache.language;
   }
-  // ==================
-  // SpennID
-  // ==================
   getSpennId() {
     return this.cache.spennId;
   }
-  /** Store a validated SpennID, or null to forget it. */
   async setSpennId(spennId) {
     this.cache.spennId = spennId;
     if (spennId) {
@@ -868,7 +899,36 @@ var Settings = class {
       await this.storage.remove([STORAGE_KEYS.spennId]);
     }
   }
-};
+  getBlockyUrl() {
+    return this.cache.blockyUrl;
+  }
+  async setBlockyUrl(url) {
+    if (url) {
+      await this.storage.set(STORAGE_KEYS.blockyUrl, url);
+    } else {
+      await this.storage.remove([STORAGE_KEYS.blockyUrl]);
+    }
+    this.cache.blockyUrl = url;
+  }
+  getBlockyDuration() {
+    return this.cache.blockyDuration;
+  }
+  async setBlockyDuration(duration) {
+    await this.storage.set(STORAGE_KEYS.blockyDuration, duration);
+    this.cache.blockyDuration = duration;
+  }
+  getBlockyGroups() {
+    return this.cache.blockyGroups;
+  }
+  async setBlockyGroups(groups) {
+    if (groups) {
+      await this.storage.set(STORAGE_KEYS.blockyGroups, groups);
+    } else {
+      await this.storage.remove([STORAGE_KEYS.blockyGroups]);
+    }
+    this.cache.blockyGroups = groups;
+  }
+}
 
 // src/core/host-filter.ts
 var BLOOM_BITS = 16384;
@@ -882,7 +942,7 @@ function stripWww(host) {
 }
 function fnv1a32(str) {
   let hash = 2166136261;
-  for (let i = 0; i < str.length; i++) {
+  for (let i = 0;i < str.length; i++) {
     hash ^= str.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
@@ -890,7 +950,7 @@ function fnv1a32(str) {
 }
 function djb2Hash32(str) {
   let hash = 5381;
-  for (let i = 0; i < str.length; i++) {
+  for (let i = 0;i < str.length; i++) {
     hash = (hash << 5) + hash + str.charCodeAt(i) | 0;
   }
   return hash >>> 0;
@@ -901,13 +961,13 @@ function buildHostBloom(hosts) {
     const normalized = stripWww(host);
     const h1 = fnv1a32(normalized);
     const h2 = djb2Hash32(normalized) | 1;
-    for (let i = 0; i < BLOOM_HASHES; i++) {
+    for (let i = 0;i < BLOOM_HASHES; i++) {
       const bit = h1 + Math.imul(i, h2) & BLOOM_MASK;
       bytes[bit >>> 3] = (bytes[bit >>> 3] ?? 0) | 1 << (bit & 7);
     }
   }
   let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
+  for (let i = 0;i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
   return btoa(binary);
@@ -915,7 +975,7 @@ function buildHostBloom(hosts) {
 function testNormalizedHostInBloom(rawBytes, normalizedHost) {
   const h1 = fnv1a32(normalizedHost);
   const h2 = djb2Hash32(normalizedHost) | 1;
-  for (let i = 0; i < BLOOM_HASHES; i++) {
+  for (let i = 0;i < BLOOM_HASHES; i++) {
     const bit = h1 + Math.imul(i, h2) & BLOOM_MASK;
     if ((rawBytes.charCodeAt(bit >>> 3) & 1 << (bit & 7)) === 0) {
       return false;
@@ -925,10 +985,10 @@ function testNormalizedHostInBloom(rawBytes, normalizedHost) {
 }
 function getOwnAlias(domainAliases, host) {
   if (!Object.hasOwn(domainAliases, host)) {
-    return void 0;
+    return;
   }
   const value = domainAliases[host];
-  return typeof value === "string" && value.length > 0 ? value : void 0;
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 function mightContainHost(bloomBase64, host, domainAliases) {
   if (typeof bloomBase64 !== "string" || bloomBase64.length !== BLOOM_BASE64_LENGTH) {
@@ -948,14 +1008,14 @@ function mightContainHost(bloomBase64, host, domainAliases) {
   if (testNormalizedHostInBloom(rawBytes, noWww)) {
     return true;
   }
-  const aliasedHost = getOwnAlias(domainAliases, host) ?? (lower !== host ? getOwnAlias(domainAliases, lower) : void 0);
+  const aliasedHost = getOwnAlias(domainAliases, host) ?? (lower !== host ? getOwnAlias(domainAliases, lower) : undefined);
   if (aliasedHost) {
     const aliasNormalized = stripWww(aliasedHost);
     if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
       return true;
     }
   }
-  const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+  const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : undefined;
   if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
     const aliasNormalized = stripWww(aliasedNoWww);
     if (aliasNormalized && aliasNormalized !== noWww && testNormalizedHostInBloom(rawBytes, aliasNormalized)) {
@@ -971,14 +1031,14 @@ function getCandidateBucketIndices(currentHost, domainAliases) {
   const lower = currentHost.toLowerCase();
   const noWww = stripWww(lower);
   const indices = [fnv1a32(noWww) % FEED_BUCKET_COUNT];
-  const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+  const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : undefined);
   if (aliasedHost) {
     const aliasIdx = bucketIndexForHost(aliasedHost);
     if (!indices.includes(aliasIdx)) {
       indices.push(aliasIdx);
     }
   }
-  const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+  const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : undefined;
   if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
     const aliasIdx = bucketIndexForHost(aliasedNoWww);
     if (!indices.includes(aliasIdx)) {
@@ -994,9 +1054,10 @@ function getCandidateBucketKeys(currentHost, domainAliases) {
 // src/core/page-gate.ts
 var DEFAULT_CASHBACK_PATHS = ["/cashback/", "/shop/", "/reward/"];
 var ALL_FALLBACK_SERVICE_IDS = Object.keys(SERVICES_FALLBACK);
-var FALLBACK_REMINDER_BY_HOST = /* @__PURE__ */ new Map();
+var FALLBACK_REMINDER_BY_HOST = new Map;
 for (const service of Object.values(SERVICES_FALLBACK)) {
-  if (!service.reminderDomain) continue;
+  if (!service.reminderDomain)
+    continue;
   for (const host of [service.reminderDomain, "www." + service.reminderDomain]) {
     const existing = FALLBACK_REMINDER_BY_HOST.get(host);
     if (existing) {
@@ -1009,7 +1070,9 @@ for (const service of Object.values(SERVICES_FALLBACK)) {
 function checkHostIndexValue(hostIndex, currentHost, domainAliases) {
   let has;
   if (typeof hostIndex === "string") {
-    if (hostIndex.length < 2 || !hostIndex.startsWith("\n") || !hostIndex.endsWith("\n")) {
+    if (hostIndex.length < 2 || !hostIndex.startsWith(`
+`) || !hostIndex.endsWith(`
+`)) {
       return null;
     }
     has = (candidate) => hostIndex.includes(`
@@ -1029,14 +1092,14 @@ ${candidate}
   if (currentHost !== lower && has(currentHost)) {
     return true;
   }
-  const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : void 0);
+  const aliasedHost = getOwnAlias(domainAliases, currentHost) ?? (lower !== currentHost ? getOwnAlias(domainAliases, lower) : undefined);
   if (aliasedHost) {
     const aliasNoWww = stripWww(aliasedHost);
     if (has(aliasedHost) || has(aliasNoWww) || has("www." + aliasNoWww)) {
       return true;
     }
   }
-  const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : void 0;
+  const aliasedNoWww = noWww !== lower ? getOwnAlias(domainAliases, noWww) : undefined;
   if (aliasedNoWww && aliasedNoWww !== aliasedHost) {
     const aliasNoWww = stripWww(aliasedNoWww);
     if (has(aliasedNoWww) || has(aliasNoWww) || has("www." + aliasNoWww)) {
@@ -1064,9 +1127,11 @@ function isOnCashbackPage(currentHost, pathname, enabledServices, services) {
   }
   for (const serviceId of enabledServices) {
     const service = services[serviceId];
-    if (!service?.reminderDomain) continue;
+    if (!service?.reminderDomain)
+      continue;
     const isServiceDomain = currentHost === service.reminderDomain || currentHost === "www." + service.reminderDomain;
-    if (!isServiceDomain) continue;
+    if (!isServiceDomain)
+      continue;
     const patterns = service.cashbackPathPatterns ?? DEFAULT_CASHBACK_PATHS;
     if (patterns.some((pattern) => pathname.startsWith(pattern))) {
       return { isOnPage: true, service };
@@ -1083,19 +1148,17 @@ function isValidFeed(feed) {
   return feed !== null && typeof feed === "object" && "merchants" in feed && isPlainObject(feed.merchants);
 }
 function isUnifiedFeedFormat(feed) {
-  return feed.services !== void 0 && typeof feed.services === "object";
+  return feed.services !== undefined && typeof feed.services === "object";
 }
 function serializeHostIndex(hosts) {
   const hostList = Array.isArray(hosts) ? hosts : Array.from(hosts);
   return `
-${hostList.join("\n")}
+${hostList.join(`
+`)}
 `;
 }
 function partitionMerchantsByBucket(merchants) {
-  const buckets = Array.from(
-    { length: FEED_BUCKET_COUNT },
-    () => ({})
-  );
+  const buckets = Array.from({ length: FEED_BUCKET_COUNT }, () => ({}));
   for (const [hostKey, merchant] of Object.entries(merchants)) {
     const bucketIdx = bucketIndexForHost(hostKey);
     buckets[bucketIdx][hostKey] = merchant;
@@ -1105,7 +1168,8 @@ function partitionMerchantsByBucket(merchants) {
 function isFreshFeedTime(value) {
   return typeof value === "number" && value > 0 && Date.now() - value < CONFIG.cacheDuration;
 }
-var FeedManager = class {
+
+class FeedManager {
   storage;
   fetcher;
   services = { ...SERVICES_FALLBACK };
@@ -1113,16 +1177,9 @@ var FeedManager = class {
     this.storage = storage;
     this.fetcher = fetcher;
   }
-  /**
-   * Get the service registry (merged from feed and fallback)
-   */
   getServices() {
     return this.services;
   }
-  /**
-   * Get only the relevant merchant bucket(s) for currentHost (the whole feed on the
-   * userscript), from cache or the network.
-   */
   async getFeedForHost(currentHost, preloaded) {
     if (isShardedStorage(this.storage) && this.fetcher.fetchFeedConditional) {
       return this.getShardedFeedForHost(this.storage, currentHost, preloaded);
@@ -1150,19 +1207,15 @@ var FeedManager = class {
     try {
       await this.storage.set(STORAGE_KEYS.feedData, data);
       await this.storage.set(STORAGE_KEYS.feedTime, Date.now());
-      await this.storage.set(
-        STORAGE_KEYS.hostIndex,
-        serializeHostIndex(Object.keys(data.merchants))
-      );
-    } catch {
-    }
+      await this.storage.set(STORAGE_KEYS.hostIndex, serializeHostIndex(Object.keys(data.merchants)));
+    } catch {}
   }
   async getShardedFeedForHost(storage, currentHost, preloaded) {
     const bucketKeys = getCandidateBucketKeys(currentHost, DOMAIN_ALIASES);
     const dataKeys = [STORAGE_KEYS.feedServices, ...bucketKeys];
     const storedTime = preloaded && STORAGE_KEYS.feedTime in preloaded ? preloaded[STORAGE_KEYS.feedTime] : await storage.get(STORAGE_KEYS.feedTime, null);
     if (isFreshFeedTime(storedTime)) {
-      const source = preloaded && dataKeys.every((key) => key in preloaded) ? preloaded : await storage.getMany(dataKeys);
+      const source = preloaded && dataKeys.every((key) => (key in preloaded)) ? preloaded : await storage.getMany(dataKeys);
       const cached = this.extractHostFeed(source, bucketKeys);
       if (cached) {
         this.updateServicesFromFeed(cached);
@@ -1188,11 +1241,7 @@ var FeedManager = class {
       staleCached = snapshotFeed;
       storedEtag = rawEtag.trim();
     }
-    const conditional = await this.fetcher.fetchFeedConditional(
-      CONFIG.feedUrl,
-      storedEtag,
-      capturedGeneration
-    );
+    const conditional = await this.fetcher.fetchFeedConditional(CONFIG.feedUrl, storedEtag, capturedGeneration);
     if (conditional?.notModified && staleCached && storedEtag) {
       const refreshItems = {
         [STORAGE_KEYS.feedTime]: Date.now()
@@ -1213,7 +1262,7 @@ var FeedManager = class {
       if (outcome === "error") {
         const genValues = await storage.getMany([STORAGE_KEYS.feedGeneration]);
         const persistedGen = genValues[STORAGE_KEYS.feedGeneration];
-        if (persistedGen === void 0 || persistedGen === null) {
+        if (persistedGen === undefined || persistedGen === null) {
           outcome = "conflict";
         } else {
           conflictGeneration = normalizeFeedGeneration(persistedGen);
@@ -1228,11 +1277,7 @@ var FeedManager = class {
           return newer;
         }
         if (outcome === "conflict") {
-          const retry = await this.fetcher.fetchFeedConditional(
-            CONFIG.feedUrl,
-            void 0,
-            conflictGeneration
-          );
+          const retry = await this.fetcher.fetchFeedConditional(CONFIG.feedUrl, undefined, conflictGeneration);
           if (retry && !retry.notModified && isValidFeed(retry.feed)) {
             if (retry.fromFallback) {
               const fresher = await this.readFreshHostFeed(storage, bucketKeys, dataKeys);
@@ -1242,15 +1287,7 @@ var FeedManager = class {
               this.updateServicesFromFeed(retry.feed);
               return retry.feed;
             }
-            return this.storeAndSliceFeed(
-              storage,
-              currentHost,
-              retry.feed,
-              retry.etag,
-              conflictGeneration,
-              bucketKeys,
-              dataKeys
-            );
+            return this.storeAndSliceFeed(storage, currentHost, retry.feed, retry.etag, conflictGeneration, bucketKeys, dataKeys);
           }
           return null;
         }
@@ -1260,32 +1297,12 @@ var FeedManager = class {
     }
     if (conditional && !conditional.notModified && isValidFeed(conditional.feed)) {
       if (conditional.fromFallback) {
-        return this.useFallbackFeed(
-          storage,
-          currentHost,
-          conditional.feed,
-          snapshotFeed,
-          capturedGeneration,
-          bucketKeys,
-          dataKeys
-        );
+        return this.useFallbackFeed(storage, currentHost, conditional.feed, snapshotFeed, capturedGeneration, bucketKeys, dataKeys);
       }
-      return this.storeAndSliceFeed(
-        storage,
-        currentHost,
-        conditional.feed,
-        conditional.etag,
-        capturedGeneration,
-        bucketKeys,
-        dataKeys
-      );
+      return this.storeAndSliceFeed(storage, currentHost, conditional.feed, conditional.etag, capturedGeneration, bucketKeys, dataKeys);
     }
     return null;
   }
-  /**
-   * The candidate merchant buckets plus services from a batch read, or null when any bucket
-   * is missing.
-   */
   extractHostFeed(values, bucketKeys) {
     if (!bucketKeys.every((key) => isPlainObject(values[key]))) {
       return null;
@@ -1306,27 +1323,10 @@ var FeedManager = class {
     }
     return feed;
   }
-  /**
-   * GitHub was unreachable and the worker returned the packaged feed. Cache the result for
-   * CONFIG.fallbackCacheDuration so later pages don't each wait out the retry backoff: keep the
-   * stale remote feed when there is one (migration clears the cache on every upgrade, so it is
-   * always newer than the packaged copy), otherwise cache the packaged feed. Both commits are
-   * generation-checked, so neither can overwrite a feed another tab just fetched or revive a
-   * cleared cache.
-   */
   async useFallbackFeed(storage, currentHost, packaged, staleFeed, expectedGeneration, bucketKeys, dataKeys) {
     const feedTime = Date.now() - CONFIG.cacheDuration + CONFIG.fallbackCacheDuration;
     if (!staleFeed) {
-      return this.storeAndSliceFeed(
-        storage,
-        currentHost,
-        packaged,
-        null,
-        expectedGeneration,
-        bucketKeys,
-        dataKeys,
-        feedTime
-      );
+      return this.storeAndSliceFeed(storage, currentHost, packaged, null, expectedGeneration, bucketKeys, dataKeys, feedTime);
     }
     let committed = false;
     try {
@@ -1334,8 +1334,7 @@ var FeedManager = class {
         [STORAGE_KEYS.feedTime]: feedTime
       });
       committed = commit.committed;
-    } catch {
-    }
+    } catch {}
     if (committed) {
       this.updateServicesFromFeed(staleFeed);
       return staleFeed;
@@ -1347,10 +1346,6 @@ var FeedManager = class {
     this.updateServicesFromFeed(packaged);
     return packaged;
   }
-  /**
-   * Commit a fetched feed as 32 buckets + Bloom filter + services in one generation-checked
-   * write, and return the slice for currentHost (or a fresher feed another tab committed).
-   */
   async storeAndSliceFeed(storage, currentHost, feed, etag, expectedGeneration, bucketKeys, dataKeys, feedTime = Date.now()) {
     const buckets = partitionMerchantsByBucket(feed.merchants);
     const normalizedEtag = typeof etag === "string" && etag.trim().length > 0 ? etag.trim() : null;
@@ -1359,12 +1354,10 @@ var FeedManager = class {
       [STORAGE_KEYS.feedServices]: feed.services ?? {},
       [STORAGE_KEYS.hostBloom]: buildHostBloom(Object.keys(feed.merchants)),
       [STORAGE_KEYS.feedEtag]: normalizedEtag,
-      // Invalidate a pre-sharding monolithic cache in the same write that publishes the Bloom
-      // filter, so the page gate can never pair a missing Bloom read with a stale host index
       [STORAGE_KEYS.feedData]: null,
       [STORAGE_KEYS.hostIndex]: null
     };
-    for (let i = 0; i < FEED_BUCKET_COUNT; i++) {
+    for (let i = 0;i < FEED_BUCKET_COUNT; i++) {
       items[getFeedBucketKey(i)] = buckets[i];
     }
     let committed = false;
@@ -1374,8 +1367,7 @@ var FeedManager = class {
         STORAGE_KEYS.hostIndex
       ]);
       committed = result.committed;
-    } catch {
-    }
+    } catch {}
     if (!committed) {
       const newer = await this.readFreshHostFeed(storage, bucketKeys, dataKeys);
       if (newer) {
@@ -1387,15 +1379,12 @@ var FeedManager = class {
     const merchants = bucketIndices.length === 1 ? buckets[bucketIndices[0]] : Object.assign({}, ...bucketIndices.map((idx) => buckets[idx]));
     return { services: feed.services, merchants };
   }
-  /**
-   * Update service registry from feed data
-   */
   updateServicesFromFeed(feed) {
     if (feed.services) {
       this.services = mergeServices(feed.services, SERVICES_FALLBACK);
     }
   }
-};
+}
 async function isKnownMerchantHost(storage, currentHost, domainAliases) {
   const hostIndex = await storage.get(STORAGE_KEYS.hostIndex, null);
   return checkHostIndexValue(hostIndex, currentHost, domainAliases);
@@ -1415,7 +1404,8 @@ function parseNorwegianNumber(text) {
   return parseFloat(text.replace(WHITESPACE_RE, "").replace(",", "."));
 }
 function parseCashbackRate(description, pointValueNok) {
-  if (!description) return { value: 0, type: "percent", isVariable: false };
+  if (!description)
+    return { value: 0, type: "percent", isVariable: false };
   const normalized = description.toLowerCase().trim();
   const isVariable = normalized.startsWith("opptil") || normalized.startsWith("opp til") || normalized.startsWith("up to") || RANGE_NUMBER_RE.test(normalized);
   const cleanDesc = description.replace(VARIABLE_PREFIX_RE, "").trim();
@@ -1452,15 +1442,22 @@ function compareCashbackRates(a, b, avgPurchaseAmount = 500) {
   if (a.type !== b.type) {
     const monetaryA = a.type === "percent" ? a.value / 100 * avgPurchaseAmount : a.value;
     const monetaryB = b.type === "percent" ? b.value / 100 * avgPurchaseAmount : b.value;
-    if (monetaryA > monetaryB) return -1;
-    if (monetaryA < monetaryB) return 1;
-    if (a.type === "percent") return -1;
+    if (monetaryA > monetaryB)
+      return -1;
+    if (monetaryA < monetaryB)
+      return 1;
+    if (a.type === "percent")
+      return -1;
     return 1;
   }
-  if (a.value > b.value) return -1;
-  if (a.value < b.value) return 1;
-  if (!a.isVariable && b.isVariable) return -1;
-  if (a.isVariable && !b.isVariable) return 1;
+  if (a.value > b.value)
+    return -1;
+  if (a.value < b.value)
+    return 1;
+  if (!a.isVariable && b.isVariable)
+    return -1;
+  if (a.isVariable && !b.isVariable)
+    return 1;
   return 0;
 }
 function tryHost(merchants, host) {
@@ -1524,7 +1521,7 @@ function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_F
     let bestOffer = null;
     let bestSpecificity = -1;
     let bestRate = null;
-    for (let i = 0; i < offers.length; i++) {
+    for (let i = 0;i < offers.length; i++) {
       const offer = offers[i];
       const isEnabled = enabledSet ? enabledSet.has(offer.serviceId) : enabledServices.includes(offer.serviceId);
       if (!isEnabled) {
@@ -1561,15 +1558,9 @@ function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_F
         continue;
       }
       if (!bestRate) {
-        bestRate = parseCashbackRate(
-          bestOffer.cashbackDescription,
-          services[bestOffer.serviceId]?.pointValueNok
-        );
+        bestRate = parseCashbackRate(bestOffer.cashbackDescription, services[bestOffer.serviceId]?.pointValueNok);
       }
-      const candidateRate = parseCashbackRate(
-        offer.cashbackDescription,
-        services[offer.serviceId]?.pointValueNok
-      );
+      const candidateRate = parseCashbackRate(offer.cashbackDescription, services[offer.serviceId]?.pointValueNok);
       if (compareCashbackRates(candidateRate, bestRate) < 0) {
         bestOffer = offer;
         bestRate = candidateRate;
@@ -1589,7 +1580,6 @@ function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_F
       },
       offer: bestOffer,
       service: service2,
-      // Convenience accessors
       name: merchant.name,
       urlName: bestOffer.urlName,
       cashbackDescription: bestOffer.cashbackDescription,
@@ -1611,7 +1601,6 @@ function findBestOffer(feed, currentHost, enabledServices, services = SERVICES_F
       cashbackDescription: merchant.cashbackDescription || ""
     },
     service,
-    // Convenience accessors
     name: merchant.name,
     urlName: merchant.urlName || "",
     cashbackDescription: merchant.cashbackDescription || "",
@@ -1686,7 +1675,7 @@ async function initialize(adapters, currentHost, currentPathname = "/", prefetch
     const freshBloom = await storage.get(STORAGE_KEYS.hostBloom, null);
     bloomCheck = mightContainHost(freshBloom, currentHost, DOMAIN_ALIASES);
     if (bloomCheck !== false && preloaded) {
-      preloaded = void 0;
+      preloaded = undefined;
     }
   }
   if (bloomCheck === false) {
@@ -1713,16 +1702,1209 @@ async function initialize(adapters, currentHost, currentPathname = "/", prefetch
 }
 
 // src/ui/styles/base.css
-var base_default = `:host{all:initial;direction:ltr;text-align:left;font-family:'Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.6;--bg:#fff;--bg-transparent:rgba(255,255,255,0.97);--bg-header:#f3f3f3;--border:#ececec;--text:#333;--text-muted:#666;--accent:#4D4DFF;--accent-hover:#3232ff;--shadow:rgba(0,0,0,0.3);--info-bg:#ccc;--btn-bg:#e8e8e8;--btn-bg-active:#4D4DFF;color:var(--text)}:host(.tbvl-dark){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}@media (prefers-color-scheme:dark){:host(.tbvl-system){--bg:#2a2a2a;--bg-transparent:rgba(42,42,42,0.97);--bg-header:#363636;--border:#4a4a4a;--text:#e0e0e0;--text-muted:#a0a0a0;--accent:#8c8cff;--accent-hover:#7a7aff;--shadow:rgba(0,0,0,0.4);--info-bg:#5a5a5a;--btn-bg:#4a4a4a;--btn-bg-active:#8c8cff}}*,*::before,*::after{box-sizing:border-box}button,input{font-family:inherit;font-size:inherit;line-height:inherit;color:inherit;margin:0}button{background:transparent;border:none;padding:0;text-align:left}a{color:inherit;text-decoration:none}p,ol,li{margin:0;padding:0}button,a,input,[tabindex],[role="button"],[role="switch"]{outline:none}:host button:focus-visible,:host a:focus-visible,:host [tabindex]:focus-visible,:host [role="button"]:focus-visible,:host [role="switch"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.container{position:fixed;z-index:2147483647;width:360px;max-width:calc(100vw - 40px);background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:16px;line-height:normal;font-weight:400;direction:ltr;text-align:left;border-radius:8px;box-shadow:0 8px 24px var(--shadow);overflow:hidden}.container.animate-in{animation:slideIn 0.4s ease-out}.container.dragging{transition:none;opacity:0.9}.container.snapping{transition:transform 0.35s cubic-bezier(0.25,0.46,0.45,0.94)}.container.bottom-right{bottom:20px;right:20px}.container.bottom-left{bottom:20px;left:20px}.container.top-right{top:20px;right:20px}.container.top-left{top:20px;left:20px}@keyframes slideIn{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:translateY(0)}}.header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--bg-header);border-bottom:1px solid var(--border);user-select:none}.logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:400;color:var(--text)}.logo-icon{display:inline-block;width:32px;height:32px;flex-shrink:0;object-fit:contain}.header-right{display:flex;align-items:center}.close-btn{width:22px;height:22px;cursor:pointer;transition:transform 0.2s;position:relative;border:none;background:transparent;padding:0}.close-btn::before,.close-btn::after{content:'';position:absolute;top:50%;left:50%;width:16px;height:2px;background:var(--text-muted);border-radius:1px}.close-btn::before{transform:translate(-50%,-50%) rotate(45deg)}.close-btn::after{transform:translate(-50%,-50%) rotate(-45deg)}.close-btn:hover{transform:scale(1.15)}.close-btn:hover::before,.close-btn:hover::after{background:var(--text)}.body{padding:16px;max-height:min(540px,calc(100vh - 100px));opacity:1;visibility:visible;overflow-y:auto;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0s}`;
+var base_default = `/**
+ * Base CSS for BonusVarsler notifications
+ * Shared styles for all notification types
+ */
+
+:host {
+    all: initial;
+    direction: ltr;
+    text-align: left;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    --bg: #fff;
+    --bg-transparent: rgba(255, 255, 255, 0.97);
+    --bg-header: #f3f3f3;
+    --border: #ececec;
+    --text: #333;
+    --text-muted: #666;
+    --accent: #4D4DFF;
+    --accent-hover: #3232ff;
+    --shadow: rgba(0,0,0,0.3);
+    --info-bg: #ccc;
+    --btn-bg: #e8e8e8;
+    --btn-bg-active: #4D4DFF;
+    color: var(--text);
+}
+
+:host(.tbvl-dark) {
+    --bg: #2a2a2a;
+    --bg-transparent: rgba(42, 42, 42, 0.97);
+    --bg-header: #363636;
+    --border: #4a4a4a;
+    --text: #e0e0e0;
+    --text-muted: #a0a0a0;
+    --accent: #8c8cff;
+    --accent-hover: #7a7aff;
+    --shadow: rgba(0,0,0,0.4);
+    --info-bg: #5a5a5a;
+    --btn-bg: #4a4a4a;
+    --btn-bg-active: #8c8cff;
+}
+
+@media (prefers-color-scheme: dark) {
+    :host(.tbvl-system) {
+        --bg: #2a2a2a;
+        --bg-transparent: rgba(42, 42, 42, 0.97);
+        --bg-header: #363636;
+        --border: #4a4a4a;
+        --text: #e0e0e0;
+        --text-muted: #a0a0a0;
+        --accent: #8c8cff;
+        --accent-hover: #7a7aff;
+        --shadow: rgba(0,0,0,0.4);
+        --info-bg: #5a5a5a;
+        --btn-bg: #4a4a4a;
+        --btn-bg-active: #8c8cff;
+    }
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+button,
+input {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    color: inherit;
+    margin: 0;
+}
+
+button {
+    background: transparent;
+    border: none;
+    padding: 0;
+    text-align: left;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+p,
+ol,
+li {
+    margin: 0;
+    padding: 0;
+}
+
+button,
+a,
+input,
+[tabindex],
+[role="button"],
+[role="switch"] {
+    outline: none;
+}
+
+/* Restore accessible focus indicators for keyboard users */
+:host button:focus-visible,
+:host a:focus-visible,
+:host [tabindex]:focus-visible,
+:host [role="button"]:focus-visible,
+:host [role="switch"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Container */
+.container {
+    position: fixed;
+    z-index: 2147483647;
+    width: 360px;
+    max-width: calc(100vw - 40px);
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 16px;
+    line-height: normal;
+    font-weight: 400;
+    direction: ltr;
+    text-align: left;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px var(--shadow);
+    overflow: hidden;
+}
+
+.container.animate-in {
+    animation: slideIn 0.4s ease-out;
+}
+
+.container.dragging {
+    transition: none;
+    opacity: 0.9;
+}
+
+.container.snapping {
+    transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+/* Position classes */
+.container.bottom-right { bottom: 20px; right: 20px; }
+.container.bottom-left { bottom: 20px; left: 20px; }
+.container.top-right { top: 20px; right: 20px; }
+.container.top-left { top: 20px; left: 20px; }
+
+@keyframes slideIn {
+    from { opacity: 0; transform: translateY(40px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Header */
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    background: var(--bg-header);
+    border-bottom: 1px solid var(--border);
+    user-select: none;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 18px;
+    font-weight: 400;
+    color: var(--text);
+}
+
+.logo-icon {
+    display: inline-block;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    object-fit: contain;
+}
+
+.header-right {
+    display: flex;
+    align-items: center;
+}
+
+/* Close button */
+.close-btn {
+    width: 22px;
+    height: 22px;
+    cursor: pointer;
+    transition: transform 0.2s;
+    position: relative;
+    border: none;
+    background: transparent;
+    padding: 0;
+}
+
+.close-btn::before,
+.close-btn::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 16px;
+    height: 2px;
+    background: var(--text-muted);
+    border-radius: 1px;
+}
+
+.close-btn::before {
+    transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.close-btn::after {
+    transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.close-btn:hover {
+    transform: scale(1.15);
+}
+
+.close-btn:hover::before,
+.close-btn:hover::after {
+    background: var(--text);
+}
+
+/* Body */
+.body {
+    padding: 16px;
+    /* Leave room for the header and the 20px corner offsets so the end stays scrollable into view */
+    max-height: min(540px, calc(100vh - 100px));
+    opacity: 1;
+    visibility: visible;
+    overflow-y: auto;
+    transition: max-height 0.3s ease, opacity 0.2s ease, padding 0.3s ease, visibility 0s linear 0s;
+}
+`;
 
 // src/ui/styles/notification.css
-var notification_default = `.settings-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s,transform 0.2s;margin-right:12px}.settings-btn:hover{opacity:1;transform:rotate(30deg)}:host(.tbvl-dark) .settings-btn{filter:invert(1)}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-btn{filter:invert(1)}}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.cashback{display:block;font-size:20px;font-weight:700;color:var(--accent);margin-bottom:6px}.cashback.has-details{cursor:pointer;position:relative}.cashback-tooltip{display:none;position:fixed;width:320px;max-height:70vh;overflow-y:auto;padding:12px;background:var(--bg-transparent,rgba(30,30,30,0.97));border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.15);font-size:13px;font-weight:400;color:var(--text);z-index:10;white-space:normal;line-height:1.4}.cashback.has-details:hover .cashback-tooltip,.cashback.has-details.tooltip-visible .cashback-tooltip{display:block}.cashback-tooltip-item{display:flex;gap:8px;margin-bottom:8px}.cashback-tooltip-item:last-child{margin-bottom:0}.cashback-tooltip-value{font-weight:600;color:var(--accent);white-space:nowrap;min-width:45px}.cashback-tooltip-desc{flex:1}.subtitle{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--text)}.reminder{margin:0 0 6px;font-weight:500;color:var(--text)}.checklist{list-style:decimal;margin:8px 0 0 20px;padding:0;font-size:13px;color:var(--text)}.checklist li{display:list-item;margin:6px 0}.action-btn{display:block;margin:16px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s}.action-btn:hover{background:var(--accent-hover)}.action-btn[aria-disabled="true"]{background:var(--text-muted);cursor:not-allowed;opacity:0.72}.action-btn[aria-disabled="true"]:hover{background:var(--text-muted)}.action-btn.adblock{background:#c50000;cursor:default;position:relative;padding-right:36px;border:2px solid #900}.container:not(.minimized) .action-btn.adblock{animation:pulse 0.6s ease-in-out 4 alternate}@media (prefers-reduced-motion:reduce){.container:not(.minimized) .action-btn.adblock{animation:none}}.action-btn.adblock::before{content:"\u26A0 ";font-weight:400}@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.03)}}@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.recheck-icon{display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:18px;font-weight:400;cursor:pointer;pointer-events:auto;opacity:0.8;transition:opacity 0.2s,transform 0.2s}.recheck-icon:hover{opacity:1}.action-btn.adblock .recheck-icon{display:inline-block}.recheck-icon.spinning{animation:spin 0.8s linear infinite}@keyframes spin{from{transform:translateY(-50%) rotate(0deg)}to{transform:translateY(-50%) rotate(360deg)}}.action-btn.has-code{position:relative;padding-right:40px}.copy-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;font-weight:400;cursor:pointer;opacity:0.7;transition:opacity 0.2s}.copy-icon:hover{opacity:1}.copy-icon.copied{opacity:1}.hide-site{display:block;margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;cursor:pointer;text-decoration:none;transition:color 0.2s}.hide-site:hover{color:var(--text);text-decoration:underline}.spenn-id{margin-top:14px}.spenn-id[hidden]{display:none}.spenn-id .setting-label{margin-bottom:0}.spenn-id-input{display:block;width:100%;margin-top:6px;padding:8px 10px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;letter-spacing:0.04em}.spenn-id-input:focus{outline:2px solid var(--accent);outline-offset:1px}.spenn-id-input[aria-invalid="true"]{border-color:#c50000}.spenn-id-hint{display:block;margin-top:4px;font-size:11px;color:var(--text-muted)}.spenn-id-hint.invalid{color:var(--text);font-weight:600}.info-link{position:absolute;bottom:8px;right:8px;width:16px;height:16px;font-size:9px;font-weight:bold;color:var(--text);background:var(--info-bg);border-radius:50%;display:flex;align-items:center;justify-content:center;text-decoration:none;opacity:0.2;cursor:pointer;transition:opacity 0.2s ease}.info-link:hover{opacity:0.45}.confirmation{text-align:center;padding:8px 0;color:var(--text)}.settings{display:none}.settings.active{display:block}.content.hidden{display:none}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px}:host(.tbvl-dark) .settings-title{color:#fff}@media (prefers-color-scheme:dark){:host(.tbvl-system) .settings-title{color:#fff}}.setting-row{margin-bottom:16px}.setting-label{display:block;font-size:13px;color:var(--text-muted);margin-bottom:8px}.settings-grid{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:start;margin-bottom:16px}.settings-grid .setting-row{margin-bottom:0}.settings-grid .setting-row:nth-child(2){display:flex;flex-direction:column;align-items:flex-end}.settings-grid .setting-label{margin-bottom:6px}.theme-buttons{display:flex;gap:8px}.theme-btn{flex:1;padding:8px 12px;background:var(--btn-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;cursor:pointer;transition:border-color 0.2s,background-color 0.2s,color 0.2s;text-align:center}.theme-btn:hover{border-color:var(--accent)}.theme-btn.active{background:var(--btn-bg-active);color:#fff;border-color:var(--btn-bg-active)}.position-buttons{flex-wrap:wrap;width:80px}.position-buttons .theme-btn{flex:0 0 calc(50% - 4px);padding:6px;font-size:16px}.settings-back{display:inline-block;margin-top:12px;font-size:13px;color:var(--accent);cursor:pointer;text-decoration:none}.settings-back:hover{text-decoration:underline}.hidden-sites-info{font-size:12px;color:var(--text-muted);margin-top:8px}.reset-hidden{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:none}.reset-hidden:hover{text-decoration:underline}.toggle-row{display:flex;align-items:center;justify-content:space-between}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:#fff}.adblock-detection-warning{margin-top:8px;padding:8px 10px;border:1px solid #c50000;border-radius:6px;font-size:12px;line-height:1.4;color:var(--text)}.adblock-detection-warning.off{background:#c50000;border-color:#900;color:#fff;font-weight:600}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.container.minimized .info-link{opacity:0;pointer-events:none}.cashback-mini{font-weight:700;font-size:15px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;height:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease,height 0.3s ease}.container.minimized .cashback-mini{opacity:1;max-width:150px;height:auto}.container.minimized .settings-btn,.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}@media (max-width:700px){.checklist{display:none}.reminder{display:none}}`;
+var notification_default = `/**
+ * Main notification CSS
+ * Extends base.css for the main cashback notification
+ */
+
+/* Settings button */
+.settings-btn {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    opacity: 0.6;
+    transition: opacity 0.2s, transform 0.2s;
+    margin-right: 12px;
+}
+
+.settings-btn:hover {
+    opacity: 1;
+    transform: rotate(30deg);
+}
+
+:host(.tbvl-dark) .settings-btn {
+    filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+    :host(.tbvl-system) .settings-btn {
+        filter: invert(1);
+    }
+}
+
+/* Minimize button */
+.minimize-btn {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    opacity: 0.6;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    margin-right: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.minimize-btn:hover {
+    opacity: 1;
+}
+
+.minimize-btn::before {
+    content: '';
+    width: 12px;
+    height: 2px;
+    background: var(--text-muted);
+    border-radius: 1px;
+}
+
+.minimize-btn:hover::before {
+    background: var(--text);
+}
+
+/* Cashback display */
+.cashback {
+    display: block;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 6px;
+}
+
+.cashback.has-details {
+    cursor: pointer;
+    position: relative;
+}
+
+/* Cashback tooltip */
+.cashback-tooltip {
+    display: none;
+    position: fixed;
+    width: 320px;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 12px;
+    background: var(--bg-transparent, rgba(30, 30, 30, 0.97));
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text);
+    z-index: 10;
+    white-space: normal;
+    line-height: 1.4;
+}
+
+.cashback.has-details:hover .cashback-tooltip,
+.cashback.has-details.tooltip-visible .cashback-tooltip {
+    display: block;
+}
+
+.cashback-tooltip-item {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.cashback-tooltip-item:last-child {
+    margin-bottom: 0;
+}
+
+.cashback-tooltip-value {
+    font-weight: 600;
+    color: var(--accent);
+    white-space: nowrap;
+    min-width: 45px;
+}
+
+.cashback-tooltip-desc {
+    flex: 1;
+}
+
+/* Subtitle and reminder */
+.subtitle {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--text);
+}
+
+.reminder {
+    margin: 0 0 6px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+/* Checklist */
+.checklist {
+    list-style: decimal;
+    margin: 8px 0 0 20px;
+    padding: 0;
+    font-size: 13px;
+    color: var(--text);
+}
+
+.checklist li {
+    display: list-item;
+    margin: 6px 0;
+}
+
+/* Action button */
+.action-btn {
+    display: block;
+    margin: 16px auto 0;
+    padding: 12px 24px;
+    background: var(--accent);
+    color: #fff;
+    text-decoration: none;
+    border-radius: 6px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.action-btn:hover {
+    background: var(--accent-hover);
+}
+
+.action-btn[aria-disabled="true"] {
+    background: var(--text-muted);
+    cursor: not-allowed;
+    opacity: 0.72;
+}
+
+.action-btn[aria-disabled="true"]:hover {
+    background: var(--text-muted);
+}
+
+/* Adblock warning state */
+.action-btn.adblock {
+    background: #c50000;
+    cursor: default;
+    position: relative;
+    padding-right: 36px;
+    border: 2px solid #900;
+}
+
+/* Start the finite attention pulse only once the notification is visible (not minimized) */
+.container:not(.minimized) .action-btn.adblock {
+    animation: pulse 0.6s ease-in-out 4 alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .container:not(.minimized) .action-btn.adblock {
+        animation: none;
+    }
+}
+
+.action-btn.adblock::before {
+    content: "⚠ ";
+    font-weight: 400;
+}
+
+@keyframes pulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.03); }
+}
+
+@keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    75% { transform: translateX(5px); }
+}
+
+/* Recheck icon */
+.recheck-icon {
+    display: none;
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 18px;
+    font-weight: 400;
+    cursor: pointer;
+    pointer-events: auto;
+    opacity: 0.8;
+    transition: opacity 0.2s, transform 0.2s;
+}
+
+.recheck-icon:hover {
+    opacity: 1;
+}
+
+.action-btn.adblock .recheck-icon {
+    display: inline-block;
+}
+
+.recheck-icon.spinning {
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    from { transform: translateY(-50%) rotate(0deg); }
+    to { transform: translateY(-50%) rotate(360deg); }
+}
+
+/* Code button */
+.action-btn.has-code {
+    position: relative;
+    padding-right: 40px;
+}
+
+.copy-icon {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 14px;
+    font-weight: 400;
+    cursor: pointer;
+    opacity: 0.7;
+    transition: opacity 0.2s;
+}
+
+.copy-icon:hover {
+    opacity: 1;
+}
+
+.copy-icon.copied {
+    opacity: 1;
+}
+
+/* Disable Blocky action embedded in Adblocker warning button */
+.action-btn.adblock.has-blocky {
+    cursor: pointer;
+}
+
+.action-btn.adblock.has-blocky:hover {
+    background: #a80000;
+}
+
+.action-btn.adblock.blocky-busy {
+    cursor: wait;
+    opacity: 0.85;
+}
+
+.blocky-action {
+    display: block;
+    margin-top: 6px;
+    padding: 4px 10px;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    transition: background 0.2s;
+}
+
+.action-btn.adblock.has-blocky:hover .blocky-action {
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.blocky-action:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.blocky-action[hidden],
+.blocky-status[hidden] {
+    display: none;
+}
+
+.blocky-status {
+    display: block;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.blocky-status.error {
+    color: #c50000;
+    font-weight: 600;
+}
+
+:host(.tbvl-dark) .blocky-status.error {
+    color: #ff6b6b;
+}
+
+@media (prefers-color-scheme: dark) {
+    :host(.tbvl-system) .blocky-status.error {
+        color: #ff6b6b;
+    }
+}
+
+/* Hide site link */
+.hide-site {
+    display: block;
+    margin-top: 12px;
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
+    cursor: pointer;
+    text-decoration: none;
+    transition: color 0.2s;
+}
+
+.hide-site:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
+/* SpennID field (Spenn click links need the user's SpennID) */
+.spenn-id {
+    margin-top: 14px;
+}
+
+.spenn-id[hidden] {
+    display: none;
+}
+
+.spenn-id .setting-label {
+    margin-bottom: 0;
+}
+
+.spenn-id-input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 8px 10px;
+    background: var(--btn-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 14px;
+    letter-spacing: 0.04em;
+}
+
+.spenn-id-input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.spenn-id-input[aria-invalid="true"] {
+    border-color: #c50000;
+}
+
+.blocky-inputs {
+    display: flex;
+    gap: 8px;
+}
+
+.blocky-inputs .blocky-url-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    font-size: 13px;
+    letter-spacing: normal;
+}
+
+.blocky-inputs .blocky-duration-input {
+    width: 70px;
+    flex-shrink: 0;
+    font-size: 13px;
+    letter-spacing: normal;
+}
+
+.spenn-id-hint {
+    display: block;
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+/* Text color stays theme-aware for contrast; the red input border marks the error. */
+.spenn-id-hint.invalid {
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* Info link */
+.info-link {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    width: 16px;
+    height: 16px;
+    font-size: 9px;
+    font-weight: bold;
+    color: var(--text);
+    background: var(--info-bg);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    opacity: 0.2;
+    cursor: pointer;
+    transition: opacity 0.2s ease;
+}
+
+.info-link:hover {
+    opacity: 0.45;
+}
+
+/* Confirmation state */
+.confirmation {
+    text-align: center;
+    padding: 8px 0;
+    color: var(--text);
+}
+
+/* Settings panel */
+.settings {
+    display: none;
+}
+
+.settings.active {
+    display: block;
+}
+
+.content.hidden {
+    display: none;
+}
+
+.settings-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 16px;
+}
+
+:host(.tbvl-dark) .settings-title {
+    color: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+    :host(.tbvl-system) .settings-title {
+        color: #fff;
+    }
+}
+
+.setting-row {
+    margin-bottom: 16px;
+}
+
+.setting-label {
+    display: block;
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+}
+
+.settings-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px 16px;
+    align-items: start;
+    margin-bottom: 16px;
+}
+
+.settings-grid .setting-row {
+    margin-bottom: 0;
+}
+
+.settings-grid .setting-row:nth-child(2) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+}
+
+.settings-grid .setting-label {
+    margin-bottom: 6px;
+}
+
+/* Theme buttons */
+.theme-buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.theme-btn {
+    flex: 1;
+    padding: 8px 12px;
+    background: var(--btn-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+    text-align: center;
+}
+
+.theme-btn:hover {
+    border-color: var(--accent);
+}
+
+.theme-btn.active {
+    background: var(--btn-bg-active);
+    color: #fff;
+    border-color: var(--btn-bg-active);
+}
+
+/* Position buttons */
+.position-buttons {
+    flex-wrap: wrap;
+    width: 80px;
+}
+
+.position-buttons .theme-btn {
+    flex: 0 0 calc(50% - 4px);
+    padding: 6px;
+    font-size: 16px;
+}
+
+/* Settings back link */
+.settings-back {
+    display: inline-block;
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.settings-back:hover {
+    text-decoration: underline;
+}
+
+/* Hidden sites info */
+.hidden-sites-info {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 8px;
+}
+
+.reset-hidden {
+    font-size: 12px;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.reset-hidden:hover {
+    text-decoration: underline;
+}
+
+/* Toggle switch */
+.toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.toggle-switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    background: var(--btn-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+    flex-shrink: 0;
+}
+
+.toggle-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    transition: transform 0.2s, background 0.2s;
+}
+
+.toggle-switch.active {
+    background: var(--btn-bg-active);
+    border-color: var(--btn-bg-active);
+}
+
+.toggle-switch.active::after {
+    transform: translateX(20px);
+    background: #fff;
+}
+
+/* Adblock detection warning: outlined while the check is on, solid red once it is off */
+.adblock-detection-warning {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid #c50000;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text);
+}
+
+.adblock-detection-warning.off {
+    background: #c50000;
+    border-color: #900;
+    color: #fff;
+    font-weight: 600;
+}
+
+/* Service toggle rows */
+.service-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+}
+
+.service-toggle-row:first-child {
+    padding-top: 0;
+}
+
+.service-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.service-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.service-name {
+    font-size: 14px;
+    color: var(--text);
+}
+
+.coming-soon {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-left: 4px;
+}
+
+/* Minimized state */
+.container.minimized {
+    width: auto;
+    min-width: 270px;
+    cursor: pointer;
+}
+
+.container.minimized .body {
+    max-height: 0;
+    opacity: 0;
+    visibility: hidden;
+    padding: 0 16px;
+    transition: max-height 0.3s ease, opacity 0.2s ease, padding 0.3s ease, visibility 0s linear 0.3s;
+}
+
+.container.minimized .info-link {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Cashback badge for minimized state */
+.cashback-mini {
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--accent);
+    margin-left: auto;
+    padding: 0 16px;
+    opacity: 0;
+    max-width: 0;
+    height: 0;
+    overflow: hidden;
+    text-align: center;
+    transition: opacity 0.2s ease, max-width 0.3s ease, height 0.3s ease;
+}
+
+.container.minimized .cashback-mini {
+    opacity: 1;
+    max-width: 150px;
+    height: auto;
+}
+
+.container.minimized .settings-btn,
+.container.minimized .minimize-btn {
+    opacity: 0;
+    pointer-events: none;
+    width: 0;
+    margin: 0;
+    overflow: hidden;
+}
+
+/* Mobile responsive */
+@media (max-width: 700px) {
+    .checklist { display: none; }
+    .reminder { display: none; }
+}
+`;
 
 // src/ui/styles/reminder.css
-var reminder_default = ".title{display:block;font-size:16px;font-weight:600;margin-bottom:10px;color:var(--accent)}.message{margin:0 0 12px;color:var(--text)}.tip{font-size:13px;color:var(--text-muted);margin:0}.minimize-btn{width:20px;height:20px;cursor:pointer;opacity:0.6;transition:opacity 0.2s ease,transform 0.2s ease;margin-right:12px;display:flex;align-items:center;justify-content:center}.minimize-btn:hover{opacity:1}.minimize-btn::before{content:'';width:12px;height:2px;background:var(--text-muted);border-radius:1px}.minimize-btn:hover::before{background:var(--text)}.container{transition:width 0.3s ease,min-width 0.3s ease}.container.minimized{width:auto;min-width:270px;cursor:pointer}.container.minimized .body{max-height:0;opacity:0;visibility:hidden;padding:0 16px;transition:max-height 0.3s ease,opacity 0.2s ease,padding 0.3s ease,visibility 0s linear 0.3s}.reminder-mini{font-weight:700;font-size:16px;color:var(--accent);margin-left:auto;padding:0 16px;opacity:0;max-width:0;overflow:hidden;text-align:center;transition:opacity 0.2s ease,max-width 0.3s ease}.container.minimized .reminder-mini{opacity:1;max-width:50px}.container.minimized .minimize-btn{opacity:0;pointer-events:none;width:0;margin:0;overflow:hidden}";
+var reminder_default = `/**
+ * Reminder notification CSS
+ * Extends base.css for the reminder notification on cashback portal pages
+ */
+
+/* Title */
+.title {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--accent);
+}
+
+/* Message */
+.message {
+    margin: 0 0 12px;
+    color: var(--text);
+}
+
+/* Tip */
+.tip {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin: 0;
+}
+
+/* Minimize button */
+.minimize-btn {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    opacity: 0.6;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    margin-right: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.minimize-btn:hover {
+    opacity: 1;
+}
+
+.minimize-btn::before {
+    content: '';
+    width: 12px;
+    height: 2px;
+    background: var(--text-muted);
+    border-radius: 1px;
+}
+
+.minimize-btn:hover::before {
+    background: var(--text);
+}
+
+/* Minimized state */
+.container {
+    transition: width 0.3s ease, min-width 0.3s ease;
+}
+
+.container.minimized {
+    width: auto;
+    min-width: 270px;
+    cursor: pointer;
+}
+
+.container.minimized .body {
+    max-height: 0;
+    opacity: 0;
+    visibility: hidden;
+    padding: 0 16px;
+    transition: max-height 0.3s ease, opacity 0.2s ease, padding 0.3s ease, visibility 0s linear 0.3s;
+}
+
+/* Reminder badge for minimized state */
+.reminder-mini {
+    font-weight: 700;
+    font-size: 16px;
+    color: var(--accent);
+    margin-left: auto;
+    padding: 0 16px;
+    opacity: 0;
+    max-width: 0;
+    overflow: hidden;
+    text-align: center;
+    transition: opacity 0.2s ease, max-width 0.3s ease;
+}
+
+.container.minimized .reminder-mini {
+    opacity: 1;
+    max-width: 50px;
+}
+
+.container.minimized .minimize-btn {
+    opacity: 0;
+    pointer-events: none;
+    width: 0;
+    margin: 0;
+    overflow: hidden;
+}
+`;
 
 // src/ui/styles/service-selector.css
-var service_selector_default = ".header{cursor:default}.settings-title{font-size:16px;font-weight:600;margin-bottom:16px;color:var(--text)}.service-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}.service-toggle-row:first-child{padding-top:0}.service-info{display:flex;align-items:center;gap:8px}.service-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}.service-name{font-size:14px;color:var(--text)}.coming-soon{font-size:12px;color:var(--text-muted);margin-left:4px}.toggle-switch{position:relative;width:44px;height:24px;background:var(--btn-bg);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:background 0.2s,border-color 0.2s;flex-shrink:0}.toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;background:var(--text-muted);border-radius:50%;transition:transform 0.2s,background 0.2s}.toggle-switch.active{background:var(--btn-bg-active);border-color:var(--btn-bg-active)}.toggle-switch.active::after{transform:translateX(20px);background:var(--accent-contrast,#fff)}@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}.toggle-switch.shake{animation:shake 0.3s ease-in-out}.action-btn{display:block;margin:20px auto 0;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:6px;font-weight:600;text-align:center;cursor:pointer;transition:background 0.2s;max-width:200px;border:none}.action-btn:hover{background:var(--accent-hover)}";
+var service_selector_default = `/**
+ * Service selector CSS
+ * Extends base.css for the first-run service selector
+ */
+
+.header {
+    cursor: default;
+}
+
+.settings-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    color: var(--text);
+}
+
+.service-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+}
+
+.service-toggle-row:first-child {
+    padding-top: 0;
+}
+
+.service-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.service-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.service-name {
+    font-size: 14px;
+    color: var(--text);
+}
+
+.coming-soon {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-left: 4px;
+}
+
+.toggle-switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    background: var(--btn-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+    flex-shrink: 0;
+}
+
+.toggle-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    transition: transform 0.2s, background 0.2s;
+}
+
+.toggle-switch.active {
+    background: var(--btn-bg-active);
+    border-color: var(--btn-bg-active);
+}
+
+.toggle-switch.active::after {
+    transform: translateX(20px);
+    background: var(--accent-contrast, #fff);
+}
+
+@keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-3px); }
+    40% { transform: translateX(3px); }
+    60% { transform: translateX(-3px); }
+    80% { transform: translateX(3px); }
+}
+
+.toggle-switch.shake {
+    animation: shake 0.3s ease-in-out;
+}
+
+.action-btn {
+    display: block;
+    margin: 20px auto 0;
+    padding: 12px 24px;
+    background: var(--accent);
+    color: #fff;
+    text-decoration: none;
+    border-radius: 6px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+    transition: background 0.2s;
+    max-width: 200px;
+    border: none;
+}
+
+.action-btn:hover {
+    background: var(--accent-hover);
+}
+`;
 
 // src/ui/styles/index.ts
 function getNotificationStyles() {
@@ -1747,13 +2929,10 @@ function applyThemeClass(shadowHost, theme) {
 function applyServiceColor(shadowHost, color) {
   shadowHost.style.setProperty("--accent", color);
   shadowHost.style.setProperty("--btn-bg-active", color);
-  const hoverColor = color.replace(
-    /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i,
-    (_, r, g, b) => {
-      const darken = (hex) => Math.max(0, parseInt(hex, 16) - 30).toString(16).padStart(2, "0");
-      return `#${darken(r)}${darken(g)}${darken(b)}`;
-    }
-  );
+  const hoverColor = color.replace(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i, (_, r, g, b) => {
+    const darken = (hex) => Math.max(0, parseInt(hex, 16) - 30).toString(16).padStart(2, "0");
+    return `#${darken(r)}${darken(g)}${darken(b)}`;
+  });
   shadowHost.style.setProperty("--accent-hover", hoverColor);
 }
 function injectStyles(shadowRoot, css) {
@@ -1764,8 +2943,7 @@ function injectStyles(shadowRoot, css) {
 function appendToBody(element) {
   if (document.body) {
     document.body.appendChild(element);
-    return () => {
-    };
+    return () => {};
   }
   let cancelled = false;
   const onReady = () => {
@@ -1858,7 +3036,8 @@ function makeCornerDraggable(container, onPositionChange) {
     }
   }
   function attachDocumentListeners(isTouch) {
-    if (docListenersAttached) return;
+    if (docListenersAttached)
+      return;
     docListenersAttached = true;
     if (isTouch) {
       document.addEventListener("touchmove", onDragMove, { passive: false });
@@ -1870,7 +3049,8 @@ function makeCornerDraggable(container, onPositionChange) {
     }
   }
   function detachDocumentListeners() {
-    if (!docListenersAttached) return;
+    if (!docListenersAttached)
+      return;
     docListenersAttached = false;
     document.removeEventListener("mousemove", onDragMove);
     document.removeEventListener("mouseup", onDragEnd, true);
@@ -1882,7 +3062,8 @@ function makeCornerDraggable(container, onPositionChange) {
     const isTouch = e.type === "touchstart";
     if (isDragging) {
       const releaseWasMissed = isTouch ? activeIsTouch && e.touches.length === 1 : !activeIsTouch && e.button === 0;
-      if (!releaseWasMissed) return;
+      if (!releaseWasMissed)
+        return;
       finishDrag();
     }
     hasMoved = false;
@@ -1930,7 +3111,8 @@ function makeCornerDraggable(container, onPositionChange) {
     attachDocumentListeners(isTouch);
   }
   function onDragMove(e) {
-    if (!isDragging) return;
+    if (!isDragging)
+      return;
     if (e.type === "mousemove" && (e.buttons & 1) === 0) {
       finishDrag();
       return;
@@ -1967,9 +3149,11 @@ function makeCornerDraggable(container, onPositionChange) {
     container.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
   }
   function onDragEnd(e) {
-    if (!isDragging) return;
+    if (!isDragging)
+      return;
     if (e.type === "mouseup") {
-      if (e.button !== 0) return;
+      if (e.button !== 0)
+        return;
     } else if (touchId !== null && !Array.from(e.changedTouches).some((t) => t.identifier === touchId)) {
       return;
     }
@@ -1996,10 +3180,14 @@ function makeCornerDraggable(container, onPositionChange) {
     const isRight = centerX > viewportWidth / 2;
     const isBottom = centerY > viewportHeight / 2;
     let position;
-    if (isBottom && isRight) position = "bottom-right";
-    else if (isBottom && !isRight) position = "bottom-left";
-    else if (!isBottom && isRight) position = "top-right";
-    else position = "top-left";
+    if (isBottom && isRight)
+      position = "bottom-right";
+    else if (isBottom && !isRight)
+      position = "bottom-left";
+    else if (!isBottom && isRight)
+      position = "top-right";
+    else
+      position = "top-left";
     const margin = 20;
     const targetLeft = isRight ? viewportWidth - rect.width - margin : margin;
     const targetTop = isBottom ? viewportHeight - rect.height - margin : margin;
@@ -2021,7 +3209,7 @@ function makeCornerDraggable(container, onPositionChange) {
       container.classList.add(position);
     }, SNAPPING_DURATION_MS);
     if (didMove || wasInterruptedSnap && position !== previousSnapPosition) {
-      void onPositionChange(position);
+      onPositionChange(position);
     }
   }
   function onClickCapture(e) {
@@ -2069,7 +3257,8 @@ function safeProbe(fn) {
   }
 }
 function waitMs(ms, signal) {
-  if (signal?.aborted) return Promise.resolve(false);
+  if (signal?.aborted)
+    return Promise.resolve(false);
   return new Promise((resolve) => {
     const onAbort = () => {
       clearTimeout(timer);
@@ -2083,7 +3272,8 @@ function waitMs(ms, signal) {
   });
 }
 function waitAnimationFrame(signal) {
-  if (signal?.aborted) return Promise.resolve(false);
+  if (signal?.aborted)
+    return Promise.resolve(false);
   if (typeof requestAnimationFrame !== "function") {
     return waitMs(BANNER_INITIAL_FALLBACK_MS, signal);
   }
@@ -2091,7 +3281,8 @@ function waitAnimationFrame(signal) {
     let done = false;
     let rafId = 0;
     const finish = (completed) => {
-      if (done) return;
+      if (done)
+        return;
       done = true;
       clearTimeout(timer);
       if (typeof cancelAnimationFrame === "function") {
@@ -2107,11 +3298,13 @@ function waitAnimationFrame(signal) {
   });
 }
 function settled(probe, timeoutMs, signal) {
-  if (signal?.aborted) return Promise.resolve(false);
+  if (signal?.aborted)
+    return Promise.resolve(false);
   return new Promise((resolve) => {
     let done = false;
     const finish = (value) => {
-      if (done) return;
+      if (done)
+        return;
       done = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
@@ -2120,22 +3313,20 @@ function settled(probe, timeoutMs, signal) {
     const onAbort = () => finish(false);
     const timer = setTimeout(() => finish(false), timeoutMs);
     signal?.addEventListener("abort", onAbort, { once: true });
-    probe.then(
-      (blocked) => finish(signal?.aborted ? false : blocked),
-      () => finish(false)
-    );
+    probe.then((blocked) => finish(signal?.aborted ? false : blocked), () => finish(false));
   });
 }
 function raceAnyTrue(tasks, parentSignal) {
   if (tasks.length === 0 || parentSignal?.aborted) {
     return Promise.resolve(false);
   }
-  const controller = new AbortController();
+  const controller = new AbortController;
   return new Promise((resolve) => {
     let remaining = tasks.length;
     let done = false;
     const finish = (value) => {
-      if (done) return;
+      if (done)
+        return;
       done = true;
       parentSignal?.removeEventListener("abort", onParentAbort);
       controller.abort();
@@ -2144,7 +3335,8 @@ function raceAnyTrue(tasks, parentSignal) {
     const onParentAbort = () => finish(false);
     parentSignal?.addEventListener("abort", onParentAbort, { once: true });
     for (const task of tasks) {
-      if (done) break;
+      if (done)
+        break;
       let promise;
       try {
         promise = task(controller.signal);
@@ -2155,73 +3347,63 @@ function raceAnyTrue(tasks, parentSignal) {
         }
         continue;
       }
-      promise.then(
-        (result) => {
-          if (done) return;
-          if (result && !parentSignal?.aborted) {
-            finish(true);
-            return;
-          }
-          remaining -= 1;
-          if (remaining === 0) {
-            finish(false);
-          }
-        },
-        () => {
-          if (done) return;
-          remaining -= 1;
-          if (remaining === 0) {
-            finish(false);
-          }
+      promise.then((result) => {
+        if (done)
+          return;
+        if (result && !parentSignal?.aborted) {
+          finish(true);
+          return;
         }
-      );
+        remaining -= 1;
+        if (remaining === 0) {
+          finish(false);
+        }
+      }, () => {
+        if (done)
+          return;
+        remaining -= 1;
+        if (remaining === 0) {
+          finish(false);
+        }
+      });
     }
   });
 }
 async function checkAdUrlsBlocked(fetcher, violationTarget = document, timeoutMs = CONFIG.adblockTimeout, signal) {
-  if (signal?.aborted) return false;
-  const cspBlockedOrigins = /* @__PURE__ */ new Set();
+  if (signal?.aborted)
+    return false;
+  const cspBlockedOrigins = new Set;
   const onViolation = (event) => {
     const violation = event;
     const origin = originOf(violation.blockedURI);
-    if (violation.disposition === "enforce" && origin) cspBlockedOrigins.add(origin);
+    if (violation.disposition === "enforce" && origin)
+      cspBlockedOrigins.add(origin);
   };
   violationTarget.addEventListener("securitypolicyviolation", onViolation);
   const probeOutside = fetcher.checkUrlBlockedOutsidePage?.bind(fetcher);
   try {
-    return await raceAnyTrue(
-      AD_TEST_URLS.map((url) => async (probeSignal) => {
-        const blocked = await settled(
-          safeProbe(() => fetcher.checkUrlBlocked(url, probeSignal)),
-          timeoutMs,
-          probeSignal
-        );
-        if (!blocked || probeSignal.aborted) {
+    return await raceAnyTrue(AD_TEST_URLS.map((url) => async (probeSignal) => {
+      const blocked = await settled(safeProbe(() => fetcher.checkUrlBlocked(url, probeSignal)), timeoutMs, probeSignal);
+      if (!blocked || probeSignal.aborted) {
+        return false;
+      }
+      const origin = originOf(url);
+      let blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
+      if (!blockedByCsp) {
+        const waited = await waitMs(CSP_VIOLATION_GRACE_MS, probeSignal);
+        if (!waited || probeSignal.aborted) {
           return false;
         }
-        const origin = originOf(url);
-        let blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
-        if (!blockedByCsp) {
-          const waited = await waitMs(CSP_VIOLATION_GRACE_MS, probeSignal);
-          if (!waited || probeSignal.aborted) {
-            return false;
-          }
-          blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
+        blockedByCsp = Boolean(origin && cspBlockedOrigins.has(origin));
+      }
+      if (blockedByCsp) {
+        if (!probeOutside || probeSignal.aborted) {
+          return false;
         }
-        if (blockedByCsp) {
-          if (!probeOutside || probeSignal.aborted) {
-            return false;
-          }
-          return settled(
-            safeProbe(() => probeOutside(url, probeSignal)),
-            timeoutMs,
-            probeSignal
-          );
-        }
-        return true;
-      }),
-      signal
-    );
+        return settled(safeProbe(() => probeOutside(url, probeSignal)), timeoutMs, probeSignal);
+      }
+      return true;
+    }), signal);
   } finally {
     violationTarget.removeEventListener("securitypolicyviolation", onViolation);
   }
@@ -2232,8 +3414,28 @@ function hasLayout(element) {
 function isAnyBaitHidden(baits) {
   return baits.some((bait) => !hasLayout(bait));
 }
+async function waitForDomReady(signal) {
+  if (signal?.aborted || typeof document === "undefined") {
+    return false;
+  }
+  if (document.readyState !== "loading" && document.body) {
+    return true;
+  }
+  return new Promise((resolve) => {
+    const onReady = () => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve(true);
+    };
+    const onAbort = () => {
+      document.removeEventListener("DOMContentLoaded", onReady);
+      resolve(false);
+    };
+    document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 async function checkBannerIds(signal) {
-  if (signal?.aborted || typeof document === "undefined" || !document.body) {
+  if (!await waitForDomReady(signal) || signal?.aborted || !document.body) {
     return false;
   }
   const container = document.createElement("div");
@@ -2259,17 +3461,14 @@ async function checkBannerIds(signal) {
       return true;
     }
     const elapsed = nowMs() - startTime;
-    const remainingMs = Math.max(
-      0,
-      Math.min(BANNER_CHECK_TIMEOUT_MS, BANNER_CHECK_TIMEOUT_MS - elapsed)
-    );
+    const remainingMs = Math.max(0, Math.min(BANNER_CHECK_TIMEOUT_MS, BANNER_CHECK_TIMEOUT_MS - elapsed));
     if (remainingMs > 0) {
       const secondWait = await waitMs(remainingMs, signal);
       if (!secondWait || signal?.aborted) {
         return false;
       }
     }
-    return isAnyBaitHidden(baits);
+    return hasLayout(control) && isAnyBaitHidden(baits);
   } finally {
     container.remove();
   }
@@ -2278,13 +3477,10 @@ async function detectAdblock(fetcher, signal) {
   if (signal?.aborted) {
     return false;
   }
-  return raceAnyTrue(
-    [
-      (childSignal) => checkAdUrlsBlocked(fetcher, document, CONFIG.adblockTimeout, childSignal),
-      (childSignal) => checkBannerIds(childSignal)
-    ],
-    signal
-  );
+  return raceAnyTrue([
+    (childSignal) => checkAdUrlsBlocked(fetcher, document, CONFIG.adblockTimeout, childSignal),
+    (childSignal) => checkBannerIds(childSignal)
+  ], signal);
 }
 
 // src/ui/utils/clickthrough.ts
@@ -2292,8 +3488,7 @@ function encodePathSegment(segment) {
   let decodedSegment = segment;
   try {
     decodedSegment = decodeURIComponent(segment);
-  } catch {
-  }
+  } catch {}
   if (decodedSegment === ".") {
     return "%252E";
   }
@@ -2322,12 +3517,11 @@ function addAllowedHost(allowedHosts, hostname) {
   }
 }
 function collectAllowedClickthroughHosts(service) {
-  const allowedHosts = /* @__PURE__ */ new Set();
+  const allowedHosts = new Set;
   addAllowedHost(allowedHosts, service.reminderDomain);
   try {
     addAllowedHost(allowedHosts, new URL(buildClickthroughUrl(service.clickthroughUrl || "", "")).hostname);
-  } catch {
-  }
+  } catch {}
   return allowedHosts;
 }
 function isAllowedClickthroughHost(hostname, allowedHosts) {
@@ -2400,10 +3594,7 @@ function createNotification(options) {
   }
   const header = createHeader(service, i18n);
   const cashbackText = formatCashbackDescription(match);
-  const { settingsBtn, minimizeBtn, closeBtn, headerRight } = createHeaderControls(
-    cashbackText,
-    i18n
-  );
+  const { settingsBtn, minimizeBtn, closeBtn, headerRight } = createHeaderControls(cashbackText, i18n);
   header.appendChild(headerRight);
   const body = document.createElement("div");
   body.className = "body";
@@ -2421,16 +3612,45 @@ function createNotification(options) {
   reminder.className = "reminder";
   reminder.textContent = i18n.getMessage("rememberTo");
   const checklist = createChecklist(service, i18n);
-  const { actionBtn, recheckIcon, spennIdField } = createActionButton(
-    match,
-    service,
-    settings,
-    i18n,
-    sessionStorage,
-    currentHost,
-    currentPathname,
-    content
-  );
+  const { actionBtn, recheckIcon, spennIdField } = createActionButton(match, service, settings, i18n, sessionStorage, currentHost, currentPathname, content);
+  const blockyAction = document.createElement("span");
+  blockyAction.className = "blocky-action";
+  blockyAction.setAttribute("role", "button");
+  blockyAction.setAttribute("tabindex", "0");
+  blockyAction.hidden = true;
+  actionBtn.appendChild(blockyAction);
+  const blockyStatus = document.createElement("span");
+  blockyStatus.className = "blocky-status";
+  blockyStatus.setAttribute("aria-live", "polite");
+  blockyStatus.hidden = true;
+  let isDisablingBlocky = false;
+  let blockyActive = null;
+  let blockyConfigGen = 0;
+  const getBlockyUrl = () => settings.getBlockyUrl?.() ?? null;
+  const getBlockyDuration = () => settings.getBlockyDuration?.() ?? DEFAULT_BLOCKY_DURATION;
+  const getBlockyGroups = () => settings.getBlockyGroups?.() ?? "";
+  const getBlockyButtonLabel = () => {
+    const duration = getBlockyDuration();
+    return duration ? i18n.getMessage("disableBlockyFor", duration) : i18n.getMessage("disableBlocky");
+  };
+  const updateBlockyButton = () => {
+    const hasBlocky = Boolean(getBlockyUrl());
+    const isAdblocked = actionBtn.classList.contains("adblock");
+    if (hasBlocky && isAdblocked && blockyActive !== false) {
+      actionBtn.classList.add("has-blocky");
+      if (!isDisablingBlocky) {
+        blockyAction.textContent = getBlockyButtonLabel();
+      }
+      blockyAction.hidden = false;
+    } else {
+      actionBtn.classList.remove("has-blocky", "blocky-busy");
+      blockyAction.hidden = true;
+      if (!isAdblocked) {
+        blockyStatus.hidden = true;
+        blockyStatus.classList.remove("error");
+      }
+    }
+  };
   const hideSiteLink = document.createElement("span");
   hideSiteLink.className = "hide-site";
   hideSiteLink.textContent = i18n.getMessage("dontShowOnThisSite");
@@ -2445,9 +3665,11 @@ function createNotification(options) {
     content.appendChild(spennIdField.element);
   }
   content.appendChild(actionBtn);
+  content.appendChild(blockyStatus);
   content.appendChild(hideSiteLink);
   body.appendChild(content);
   let settingsPanel = null;
+  let lastBlockyUrl = getBlockyUrl();
   const infoLink = document.createElement("a");
   infoLink.className = "info-link";
   infoLink.href = "https://github.com/kristofferR/BonusVarsler";
@@ -2468,7 +3690,8 @@ function createNotification(options) {
   let onAdblockDetectionChange = null;
   let isClosed = false;
   function closeNotification() {
-    if (isClosed) return;
+    if (isClosed)
+      return;
     isClosed = true;
     cancelMount();
     adblockController?.abort();
@@ -2488,17 +3711,25 @@ function createNotification(options) {
     closeNotification();
   });
   document.addEventListener("keydown", handleKeydown);
+  let triggerBlockyUrlRecheck = null;
   const openSettings = (e) => {
     e.stopPropagation();
     if (!settingsPanel) {
-      settingsPanel = createSettingsPanel(
-        settings,
-        services,
-        i18n,
-        shadowHost,
-        container,
-        (enabled) => onAdblockDetectionChange?.(enabled)
-      );
+      settingsPanel = createSettingsPanel(settings, services, i18n, shadowHost, container, (enabled) => onAdblockDetectionChange?.(enabled), () => {
+        const currentBlockyUrl = getBlockyUrl();
+        if (currentBlockyUrl !== lastBlockyUrl) {
+          lastBlockyUrl = currentBlockyUrl;
+          blockyConfigGen++;
+          isDisablingBlocky = false;
+          actionBtn.classList.remove("blocky-busy");
+          blockyActive = null;
+          if (triggerBlockyUrlRecheck && settings.getAdblockDetection()) {
+            triggerBlockyUrlRecheck();
+            return;
+          }
+        }
+        updateBlockyButton();
+      });
       body.appendChild(settingsPanel);
     }
     content.classList.add("hidden");
@@ -2545,7 +3776,7 @@ function createNotification(options) {
     let isChecking = false;
     const startAdblockController = () => {
       adblockController?.abort();
-      const controller = new AbortController();
+      const controller = new AbortController;
       adblockController = controller;
       return controller;
     };
@@ -2555,6 +3786,7 @@ function createNotification(options) {
         actionBtn.childNodes[0].textContent = i18n.getMessage("adblockerDetected");
       }
       restoreActionButtonHref(actionBtn, "");
+      updateBlockyButton();
     };
     const clearAdblockWarning = () => {
       actionBtn.classList.remove("adblock");
@@ -2563,11 +3795,34 @@ function createNotification(options) {
         actionBtn.childNodes[0].textContent = originalText;
       }
       restoreActionButtonHref(actionBtn, originalHref);
+      updateBlockyButton();
     };
-    const handleRecheck = async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (isClosed || isChecking) return;
+    const checkBlockingState = async (signal, skipUrlProbesOnNullStatus = false) => {
+      const blockyUrl = getBlockyUrl();
+      if (blockyUrl && typeof fetcher.getBlockyStatus === "function") {
+        const status = await fetcher.getBlockyStatus(blockyUrl);
+        if (isClosed || signal.aborted) {
+          return { blocked: false, blockyActive: null };
+        }
+        if (status !== null) {
+          const active = isBlockyBlockingActive(status, getBlockyGroups());
+          if (active) {
+            return { blocked: true, blockyActive: true };
+          }
+          const bannerBlocked = await checkBannerIds(signal);
+          return { blocked: bannerBlocked, blockyActive: false };
+        }
+        if (skipUrlProbesOnNullStatus) {
+          const bannerBlocked = await checkBannerIds(signal);
+          return { blocked: bannerBlocked, blockyActive: null };
+        }
+      }
+      const blocked = await detectAdblock(fetcher, signal);
+      return { blocked, blockyActive: null };
+    };
+    const runAdblockRecheck = async (force = false, skipUrlProbesOnNullStatus = false) => {
+      if (isClosed || !force && isChecking)
+        return false;
       isChecking = true;
       if (actionBtn.childNodes[0]) {
         actionBtn.childNodes[0].textContent = i18n.getMessage("checkingAdblock");
@@ -2575,22 +3830,42 @@ function createNotification(options) {
       recheckIcon.classList.add("spinning");
       const controller = startAdblockController();
       try {
-        const isBlocked = await detectAdblock(fetcher, controller.signal);
-        if (isClosed || controller.signal.aborted) return;
-        if (isBlocked) {
+        const state = await checkBlockingState(controller.signal, skipUrlProbesOnNullStatus);
+        if (isClosed || controller.signal.aborted)
+          return false;
+        blockyActive = state.blockyActive;
+        if (state.blocked) {
           showAdblockWarning();
         } else {
           clearAdblockWarning();
         }
+        return state.blocked;
       } catch {
-        if (isClosed || controller.signal.aborted) return;
+        if (isClosed || controller.signal.aborted)
+          return false;
+        blockyActive = null;
         clearAdblockWarning();
+        return false;
       } finally {
-        isChecking = false;
-        if (!isClosed) {
-          recheckIcon.classList.remove("spinning");
+        if (adblockController === controller) {
+          isChecking = false;
+          if (!isClosed) {
+            recheckIcon.classList.remove("spinning");
+          }
         }
       }
+    };
+    triggerBlockyUrlRecheck = () => {
+      blockyStatus.hidden = true;
+      blockyStatus.classList.remove("error");
+      runAdblockRecheck(true);
+    };
+    const handleRecheck = async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      blockyStatus.hidden = true;
+      blockyStatus.classList.remove("error");
+      await runAdblockRecheck();
     };
     recheckIcon.addEventListener("click", handleRecheck);
     recheckIcon.addEventListener("keydown", (e) => {
@@ -2598,20 +3873,76 @@ function createNotification(options) {
         handleRecheck(e);
       }
     });
+    const handleDisableBlocky = async () => {
+      const blockyUrl = getBlockyUrl();
+      if (!blockyUrl || isDisablingBlocky || isClosed || typeof fetcher.disableBlocky !== "function")
+        return;
+      const opGen = blockyConfigGen;
+      isDisablingBlocky = true;
+      actionBtn.classList.add("blocky-busy");
+      blockyAction.textContent = i18n.getMessage("disablingBlocky");
+      blockyStatus.hidden = true;
+      blockyStatus.classList.remove("error");
+      const result = await fetcher.disableBlocky(blockyUrl, getBlockyDuration(), getBlockyGroups());
+      if (isClosed || opGen !== blockyConfigGen)
+        return;
+      if (result.ok) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        if (isClosed || opGen !== blockyConfigGen)
+          return;
+        const stillBlocked = await runAdblockRecheck(true, true);
+        if (isClosed || opGen !== blockyConfigGen)
+          return;
+        isDisablingBlocky = false;
+        actionBtn.classList.remove("blocky-busy");
+        blockyAction.textContent = getBlockyButtonLabel();
+        if (stillBlocked) {
+          blockyStatus.textContent = i18n.getMessage("blockyDisabledRecheck");
+          blockyStatus.classList.remove("error");
+          blockyStatus.hidden = false;
+        }
+      } else {
+        isDisablingBlocky = false;
+        actionBtn.classList.remove("blocky-busy");
+        blockyAction.textContent = getBlockyButtonLabel();
+        blockyStatus.textContent = i18n.getMessage("blockyDisableFailed");
+        blockyStatus.classList.add("error");
+        blockyStatus.hidden = false;
+      }
+    };
+    actionBtn.addEventListener("click", (e) => {
+      if (!actionBtn.classList.contains("adblock") || !actionBtn.classList.contains("has-blocky")) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      handleDisableBlocky();
+    });
+    blockyAction.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleDisableBlocky();
+      }
+    });
     const runInitialCheck = () => {
       const controller = startAdblockController();
-      detectAdblock(fetcher, controller.signal).then((isBlocked) => {
-        if (isClosed || controller.signal.aborted) return;
-        if (isBlocked) {
+      checkBlockingState(controller.signal).then((state) => {
+        if (isClosed || controller.signal.aborted)
+          return;
+        blockyActive = state.blockyActive;
+        if (state.blocked) {
           showAdblockWarning();
         }
-      }).catch(() => {
-      });
+      }).catch(() => {});
     };
     onAdblockDetectionChange = (enabled) => {
       if (enabled) {
         runInitialCheck();
       } else {
+        blockyConfigGen++;
+        isDisablingBlocky = false;
+        blockyActive = null;
         adblockController?.abort();
         adblockController = null;
         clearAdblockWarning();
@@ -2672,7 +4003,7 @@ function formatCashbackDescription(match) {
   if (match.offer.serviceId !== "sas") {
     return description;
   }
-  return description.replace(/\s+nivåpoeng\s*\/\s*/gi, " niv\xE5p/").replace(/\s+nivåpoeng\b/gi, " niv\xE5p").replace(/\s+poeng\s*\/\s*/gi, " p/").replace(/\s+poeng\b/gi, " p");
+  return description.replace(/\s+nivåpoeng\s*\/\s*/gi, " nivåp/").replace(/\s+nivåpoeng\b/gi, " nivåp").replace(/\s+poeng\s*\/\s*/gi, " p/").replace(/\s+poeng\b/gi, " p");
 }
 function createCashbackDisplay(match, container, cashbackText) {
   const cashback = document.createElement("span");
@@ -2683,7 +4014,8 @@ function createCashbackDisplay(match, container, cashbackText) {
     cashback.classList.add("has-details");
     let tooltip = null;
     const ensureTooltip = () => {
-      if (tooltip) return tooltip;
+      if (tooltip)
+        return tooltip;
       tooltip = document.createElement("div");
       tooltip.className = "cashback-tooltip";
       for (const detail of details) {
@@ -2811,18 +4143,15 @@ function createSpennIdField(i18n, initialValue, onEnter) {
 function createActionButton(match, service, settings, i18n, sessionStorage, currentHost, currentPathname, content) {
   const actionBtn = document.createElement("a");
   actionBtn.className = "action-btn";
-  const resolvedUrl = resolveClickthroughUrl(
-    match.offer.clickthroughUrl,
-    service,
-    match.urlName || ""
-  );
+  const resolvedUrl = resolveClickthroughUrl(match.offer.clickthroughUrl, service, match.urlName || "");
   const spennTemplate = needsSpennId(resolvedUrl) ? resolvedUrl : null;
   const savedSpennId = settings.getSpennId();
   const clickthroughUrl = spennTemplate && savedSpennId ? fillSpennId(spennTemplate, savedSpennId) : resolvedUrl;
   restoreActionButtonHref(actionBtn, clickthroughUrl);
   let spennIdField = spennTemplate && !savedSpennId ? createSpennIdField(i18n, "", () => actionBtn.click()) : null;
   const prepareSpennLink = (e) => {
-    if (!spennTemplate) return true;
+    if (!spennTemplate)
+      return true;
     const spennId = settings.getSpennId() ?? normalizeSpennId(spennIdField?.input.value ?? "");
     if (!spennId) {
       e.preventDefault();
@@ -2837,7 +4166,7 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
     }
     actionBtn.href = fillSpennId(spennTemplate, spennId);
     if (spennIdField) {
-      void settings.setSpennId(spennId);
+      settings.setSpennId(spennId);
       spennIdField.element.remove();
       spennIdField = null;
     }
@@ -2845,8 +4174,10 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
   };
   if (spennTemplate) {
     const onOtherNavigation = (e) => {
-      if (e.type === "auxclick" && e.button !== 1) return;
-      if (!actionBtn.hasAttribute("href")) return;
+      if (e.type === "auxclick" && e.button !== 1)
+        return;
+      if (!actionBtn.hasAttribute("href"))
+        return;
       prepareSpennLink(e);
     };
     actionBtn.addEventListener("auxclick", onOtherNavigation);
@@ -2859,7 +4190,7 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
     actionBtn.appendChild(codeText);
     const copyIcon = document.createElement("span");
     copyIcon.className = "copy-icon";
-    copyIcon.textContent = "\u{1F4CB}";
+    copyIcon.textContent = "\uD83D\uDCCB";
     copyIcon.title = i18n.getMessage("copyCode") || "Kopier kode";
     actionBtn.appendChild(copyIcon);
   } else if (!clickthroughUrl) {
@@ -2874,7 +4205,7 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
   }
   const recheckIcon = document.createElement("span");
   recheckIcon.className = "recheck-icon";
-  recheckIcon.textContent = "\u21BB";
+  recheckIcon.textContent = "↻";
   recheckIcon.title = i18n.getMessage("checkAdblockAgain");
   recheckIcon.setAttribute("role", "button");
   recheckIcon.setAttribute("tabindex", "0");
@@ -2885,13 +4216,15 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
   actionBtn.appendChild(recheckIcon);
   const replayAdblockFeedback = () => {
     actionBtn.style.animation = "none";
-    void actionBtn.offsetWidth;
+    actionBtn.offsetWidth;
     actionBtn.style.animation = "shake 0.3s ease-in-out";
   };
   actionBtn.addEventListener("click", (e) => {
     if (actionBtn.classList.contains("adblock")) {
       e.preventDefault();
-      replayAdblockFeedback();
+      if (!actionBtn.classList.contains("has-blocky")) {
+        replayAdblockFeedback();
+      }
       return;
     }
     const isDisabled = actionBtn.getAttribute("aria-disabled") === "true";
@@ -2915,7 +4248,7 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
         e.preventDefault();
         if (!navigator.clipboard || !navigator.clipboard.writeText) {
           if (copyIcon) {
-            copyIcon.textContent = "\u26A0";
+            copyIcon.textContent = "⚠";
             copyIcon.title = i18n.getMessage("copyFailed") || "Kopiering feilet";
           }
           actionBtn.dataset.copied = "true";
@@ -2923,13 +4256,13 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
         }
         navigator.clipboard.writeText(match.offer.code).then(() => {
           if (copyIcon) {
-            copyIcon.textContent = "\u2713";
+            copyIcon.textContent = "✓";
           }
           actionBtn.dataset.copied = "true";
           window.getSelection()?.removeAllRanges();
         }).catch(() => {
           if (copyIcon) {
-            copyIcon.textContent = "\u26A0";
+            copyIcon.textContent = "⚠";
             copyIcon.title = i18n.getMessage("copyFailed") || "Kopiering feilet";
           }
           actionBtn.dataset.copied = "true";
@@ -2946,7 +4279,7 @@ function createActionButton(match, service, settings, i18n, sessionStorage, curr
   });
   return { actionBtn, recheckIcon, spennIdField };
 }
-function createSettingsPanel(settings, services, i18n, shadowHost, container, onAdblockDetectionChange) {
+function createSettingsPanel(settings, services, i18n, shadowHost, container, onAdblockDetectionChange, onSettingsChanged) {
   const panel = document.createElement("div");
   panel.className = "settings";
   const servicesRow = document.createElement("div");
@@ -3002,6 +4335,7 @@ function createSettingsPanel(settings, services, i18n, shadowHost, container, on
   panel.appendChild(servicesRow);
   panel.appendChild(settingsGrid);
   panel.appendChild(createAdblockDetectionRow(settings, i18n, onAdblockDetectionChange));
+  panel.appendChild(createBlockySettingsRow(settings, i18n, onSettingsChanged));
   const hiddenSites = settings.getHiddenSites();
   if (hiddenSites.size > 0) {
     panel.appendChild(createHiddenSitesRow(settings, i18n, hiddenSites.size));
@@ -3013,9 +4347,81 @@ function createSettingsPanel(settings, services, i18n, shadowHost, container, on
     panel.classList.remove("active");
     const content = panel.parentElement?.querySelector(".content");
     content?.classList.remove("hidden");
+    onSettingsChanged?.();
   });
   panel.appendChild(backLink);
   return panel;
+}
+function createBlockySettingsRow(settings, i18n, onSettingsChanged) {
+  const row = document.createElement("div");
+  row.className = "setting-row blocky-settings";
+  const label = document.createElement("label");
+  label.className = "setting-label";
+  label.textContent = i18n.getMessage("blockyLabel");
+  const inputs = document.createElement("div");
+  inputs.className = "blocky-inputs";
+  const urlInput = document.createElement("input");
+  urlInput.className = "spenn-id-input blocky-url-input";
+  urlInput.type = "url";
+  urlInput.autocomplete = "off";
+  urlInput.spellcheck = false;
+  urlInput.placeholder = i18n.getMessage("blockyUrlPlaceholder");
+  urlInput.value = settings.getBlockyUrl?.() ?? "";
+  urlInput.setAttribute("aria-label", i18n.getMessage("blockyUrlLabel"));
+  const durationInput = document.createElement("input");
+  durationInput.className = "spenn-id-input blocky-duration-input";
+  durationInput.type = "text";
+  durationInput.autocomplete = "off";
+  durationInput.spellcheck = false;
+  durationInput.placeholder = DEFAULT_BLOCKY_DURATION;
+  durationInput.value = settings.getBlockyDuration?.() ?? DEFAULT_BLOCKY_DURATION;
+  durationInput.setAttribute("aria-label", i18n.getMessage("blockyDurationLabel"));
+  const hint = document.createElement("span");
+  hint.className = "spenn-id-hint";
+  hint.setAttribute("aria-live", "polite");
+  const defaultHint = i18n.getMessage("blockyHint");
+  hint.textContent = defaultHint;
+  const clearError = () => {
+    urlInput.removeAttribute("aria-invalid");
+    durationInput.removeAttribute("aria-invalid");
+    hint.classList.remove("invalid");
+    hint.textContent = defaultHint;
+  };
+  urlInput.addEventListener("input", clearError);
+  durationInput.addEventListener("input", clearError);
+  urlInput.addEventListener("change", async () => {
+    const raw = urlInput.value.trim();
+    if (!raw) {
+      await settings.setBlockyUrl(null);
+      onSettingsChanged?.();
+      return;
+    }
+    const normalized = normalizeBlockyUrl(raw);
+    if (!normalized) {
+      urlInput.setAttribute("aria-invalid", "true");
+      hint.classList.add("invalid");
+      hint.textContent = i18n.getMessage("blockyUrlInvalid");
+      return;
+    }
+    urlInput.value = normalized;
+    await settings.setBlockyUrl(normalized);
+    onSettingsChanged?.();
+  });
+  durationInput.addEventListener("change", async () => {
+    const normalized = normalizeBlockyDuration(durationInput.value);
+    if (normalized === null) {
+      durationInput.setAttribute("aria-invalid", "true");
+      hint.classList.add("invalid");
+      hint.textContent = i18n.getMessage("blockyDurationInvalid");
+      return;
+    }
+    durationInput.value = normalized;
+    await settings.setBlockyDuration(normalized);
+    onSettingsChanged?.();
+  });
+  inputs.append(urlInput, durationInput);
+  row.append(label, inputs, hint);
+  return row;
 }
 function createSpennIdSettingsField(settings, i18n) {
   const field = createSpennIdField(i18n, settings.getSpennId() ?? "");
@@ -3057,7 +4463,8 @@ function createThemeRow(settings, i18n, shadowHost) {
   });
   themeButtons.addEventListener("click", async (e) => {
     const btn = e.target.closest(".theme-btn");
-    if (!btn?.dataset.theme) return;
+    if (!btn?.dataset.theme)
+      return;
     const newTheme = btn.dataset.theme;
     await settings.setTheme(newTheme);
     applyThemeClass(shadowHost, newTheme);
@@ -3094,10 +4501,10 @@ function createPositionRow(settings, i18n, container) {
   positionButtons.className = "theme-buttons position-buttons";
   const defaultPosition = settings.getDefaultPosition();
   const positions = [
-    { id: "top-left", label: "\u2196" },
-    { id: "top-right", label: "\u2197" },
-    { id: "bottom-left", label: "\u2199" },
-    { id: "bottom-right", label: "\u2198" }
+    { id: "top-left", label: "↖" },
+    { id: "top-right", label: "↗" },
+    { id: "bottom-left", label: "↙" },
+    { id: "bottom-right", label: "↘" }
   ];
   positions.forEach((pos) => {
     const btn = document.createElement("span");
@@ -3108,7 +4515,8 @@ function createPositionRow(settings, i18n, container) {
   });
   positionButtons.addEventListener("click", async (e) => {
     const btn = e.target.closest(".theme-btn");
-    if (!btn?.dataset.position) return;
+    if (!btn?.dataset.position)
+      return;
     const newPosition = btn.dataset.position;
     await settings.setDefaultPosition(newPosition);
     positionButtons.querySelectorAll(".theme-btn").forEach((b) => b.classList.remove("active"));
@@ -3152,7 +4560,8 @@ function createAdblockDetectionRow(settings, i18n, onChange) {
   toggle.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (!e.repeat) handleToggle();
+      if (!e.repeat)
+        handleToggle();
     }
   });
   toggleRow.appendChild(label);
@@ -3266,7 +4675,8 @@ function createReminderNotification(options) {
   let draggableCleanup = null;
   let isClosed = false;
   function closeNotification() {
-    if (isClosed) return;
+    if (isClosed)
+      return;
     isClosed = true;
     cancelMount();
     draggableCleanup?.();
@@ -3285,9 +4695,7 @@ function createReminderNotification(options) {
       return;
     }
     if (e.key === "Tab") {
-      const focusableElements = shadowRoot.querySelectorAll(
-        'button, [href], [tabindex]:not([tabindex="-1"])'
-      );
+      const focusableElements = shadowRoot.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])');
       const firstFocusable = focusableElements[0];
       const lastFocusable = focusableElements[focusableElements.length - 1];
       if (e.shiftKey && shadowRoot.activeElement === firstFocusable) {
@@ -3324,7 +4732,7 @@ var STRINGS = {
   selectServices: "Velg bonusprogrammer",
   comingSoon: "(kommer snart)",
   saveServices: "Lagre",
-  saveFailed: "Kunne ikke lagre. Pr\xF8v igjen."
+  saveFailed: "Kunne ikke lagre. Prøv igjen."
 };
 function createServiceSelector(options) {
   const { settings, services, onSave } = options;
@@ -3368,16 +4776,15 @@ function createServiceSelector(options) {
     }
   });
   if (!hasActiveDefault) {
-    const fallbackServiceId = SERVICE_ORDER.find(
-      (serviceId) => services[serviceId] && !services[serviceId]?.comingSoon
-    );
+    const fallbackServiceId = SERVICE_ORDER.find((serviceId) => services[serviceId] && !services[serviceId]?.comingSoon);
     if (fallbackServiceId) {
       toggleStates[fallbackServiceId] = true;
     }
   }
   SERVICE_ORDER.forEach((serviceId) => {
     const service = services[serviceId];
-    if (!service) return;
+    if (!service)
+      return;
     const row = document.createElement("div");
     row.className = "service-toggle-row";
     const info = document.createElement("div");
@@ -3409,12 +4816,10 @@ function createServiceSelector(options) {
     }
     const handleToggle = () => {
       if (toggleStates[serviceId]) {
-        const activeEnabledCount = SERVICE_ORDER.filter(
-          (id) => toggleStates[id] && !services[id]?.comingSoon
-        ).length;
+        const activeEnabledCount = SERVICE_ORDER.filter((id) => toggleStates[id] && !services[id]?.comingSoon).length;
         if (activeEnabledCount <= 1 && !services[serviceId]?.comingSoon) {
           toggle.classList.remove("shake");
-          void toggle.offsetWidth;
+          toggle.offsetWidth;
           toggle.classList.add("shake");
           return;
         }
@@ -3452,7 +4857,7 @@ function createServiceSelector(options) {
       await settings.setSetupComplete(true);
       const verified = await settings.verifySetupSelection(enabledServices);
       if (!verified) {
-        throw new Error("Save verification failed \u2014 setup state did not persist");
+        throw new Error("Save verification failed — setup state did not persist");
       }
       if (onSave) {
         onSave(enabledServices);
@@ -3532,12 +4937,7 @@ async function runExtensionUI(context) {
     }
   }
   const reminderServices = result.status === "match" ? result.feedManager.getServices() : SERVICES_FALLBACK;
-  const reminderResult = isOnCashbackPage(
-    currentHost,
-    window.location.pathname,
-    result.settings.getEnabledServices(),
-    reminderServices
-  );
+  const reminderResult = isOnCashbackPage(currentHost, window.location.pathname, result.settings.getEnabledServices(), reminderServices);
   const reminderShown = sessionStorage.get(STORAGE_KEYS.reminderShown);
   if (reminderResult.isOnPage && reminderResult.service && !reminderShown) {
     await i18n.loadMessages(result.settings.getLanguage());
