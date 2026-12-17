@@ -3942,9 +3942,11 @@ function createNotification(options) {
       } else {
         blockyConfigGen++;
         isDisablingBlocky = false;
+        isChecking = false;
         blockyActive = null;
         adblockController?.abort();
         adblockController = null;
+        recheckIcon.classList.remove("spinning");
         clearAdblockWarning();
       }
     };
