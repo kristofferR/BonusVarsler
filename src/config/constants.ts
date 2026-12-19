@@ -14,6 +14,8 @@ export const CONFIG = {
   maxRetries: 5,
   retryDelays: [100, 500, 1000, 2000, 4000], // Exponential backoff
   adblockTimeout: 3000, // 3 seconds timeout for adblock checks
+  blockyTimeout: 5000, // 5 seconds timeout for Blocky API calls
+  blockyStatusTimeout: 2000, // 2 seconds timeout for Blocky status probes
 } as const;
 
 // Storage keys
@@ -39,6 +41,9 @@ export const STORAGE_KEYS = {
   setupComplete: "BonusVarsler_SetupComplete",
   setupShowCount: "BonusVarsler_SetupShowCount",
   spennId: "BonusVarsler_SpennId",
+  blockyUrl: "BonusVarsler_BlockyUrl",
+  blockyDuration: "BonusVarsler_BlockyDuration",
+  blockyGroups: "BonusVarsler_BlockyGroups",
   version: "BonusVarsler_Version",
 } as const;
 
@@ -55,6 +60,9 @@ export const SETTINGS_STORAGE_KEYS = [
   STORAGE_KEYS.setupShowCount,
   STORAGE_KEYS.spennId,
   STORAGE_KEYS.language,
+  STORAGE_KEYS.blockyUrl,
+  STORAGE_KEYS.blockyDuration,
+  STORAGE_KEYS.blockyGroups,
 ] as const;
 
 // Number of sharded merchant buckets in local storage

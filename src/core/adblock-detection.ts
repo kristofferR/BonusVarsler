@@ -253,6 +253,27 @@ function isAnyBaitHidden(baits: readonly HTMLElement[]): boolean {
   return baits.some((bait) => !hasLayout(bait));
 }
 
+async function waitForDomReady(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted || typeof document === "undefined") {
+    return false;
+  }
+  if (document.readyState !== "loading" && document.body) {
+    return true;
+  }
+  return new Promise<boolean>((resolve) => {
+    const onReady = () => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve(true);
+    };
+    const onAbort = () => {
+      document.removeEventListener("DOMContentLoaded", onReady);
+      resolve(false);
+    };
+    document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Check if banner IDs are hidden (DOM-based detection).
  * Checks once after a single animation frame to catch static cosmetic filters quickly
@@ -261,13 +282,16 @@ function isAnyBaitHidden(baits: readonly HTMLElement[]): boolean {
  * up to 100ms total for slower script-based filters.
  */
 export async function checkBannerIds(signal?: AbortSignal): Promise<boolean> {
-  if (signal?.aborted || typeof document === "undefined" || !document.body) {
+  if (!(await waitForDomReady(signal)) || signal?.aborted || !document.body) {
     return false;
   }
 
   const container = document.createElement("div");
   container.style.cssText = "position:absolute;left:-9999px;top:-9999px;";
 
+  // Control element with no ad-related ID/class: if layout hasn't run yet
+  // (e.g. render-blocking stylesheets or hidden/unrendered body at document-start),
+  // the control also has zero height, avoiding false positives on new tabs.
   const control = document.createElement("div");
   control.innerHTML = "&nbsp;";
   container.appendChild(control);
@@ -308,7 +332,7 @@ export async function checkBannerIds(signal?: AbortSignal): Promise<boolean> {
       }
     }
 
-    return isAnyBaitHidden(baits);
+    return hasLayout(control) && isAnyBaitHidden(baits);
   } finally {
     container.remove();
   }

@@ -356,6 +356,23 @@ body {
   color: var(--text-muted);
 }
 
+/* Blocky settings */
+.blocky-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.blocky-form-row {
+  display: flex;
+  gap: 8px;
+}
+
+.blocky-duration-field {
+  flex: 0 0 90px;
+}
+
 .no-blacklisted-sites {
   font-size: 13px;
   color: var(--text-muted);

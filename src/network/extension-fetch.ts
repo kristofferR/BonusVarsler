@@ -2,7 +2,8 @@
  * Extension fetch adapter using background messaging
  */
 
-import type { ConditionalFeedResult, FetchAdapter } from "./types.js";
+import type { BlockyDisableResult, ConditionalFeedResult, FetchAdapter } from "./types.js";
+import type { BlockyStatus } from "../core/blocky.js";
 
 // Use browser API (Firefox) or chrome API (Chrome/Edge), resolved lazily for testability
 function getBrowserAPI(): typeof chrome {
@@ -87,7 +88,7 @@ export class ExtensionFetch implements FetchAdapter {
     }
     try {
       // no-referrer: the ad network must not learn which shop the user is on
-      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", signal });
+      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", cache: "no-store", signal });
       // With no-cors, we can't read the response, but if we get here, it wasn't blocked
       return false;
     } catch (err) {
@@ -186,6 +187,37 @@ export class ExtensionFetch implements FetchAdapter {
       return response?.blocked === true;
     } catch {
       return false; // no answer from the background is no evidence of a blocker
+    }
+  }
+
+  async getBlockyStatus(_baseUrl: string): Promise<BlockyStatus | null> {
+    try {
+      const response = (await getBrowserAPI().runtime.sendMessage({
+        type: "getBlockyStatus",
+      })) as { status?: BlockyStatus | null } | null;
+      return response?.status ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  // URL/duration/groups are read by the background script directly from storage
+  // so content scripts cannot redirect background fetches to arbitrary hosts.
+  async disableBlocky(
+    _baseUrl: string,
+    _duration?: string,
+    _groups?: string
+  ): Promise<BlockyDisableResult> {
+    try {
+      const response = (await getBrowserAPI().runtime.sendMessage({
+        type: "disableBlocky",
+      })) as BlockyDisableResult | null;
+      if (response?.ok) {
+        return { ok: true };
+      }
+      return { ok: false, error: response?.error || "Request failed" };
+    } catch {
+      return { ok: false, error: "Background script unavailable" };
     }
   }
 }
