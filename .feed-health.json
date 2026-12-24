@@ -5,7 +5,7 @@
       "consecutiveFailureDays": 0,
       "lastFailureDate": null,
       "lastFailureReason": null,
-      "lastSuccessfulCount": 262
+      "lastSuccessfulCount": 263
     },
     "sas": {
       "consecutiveFailureDays": 0,
@@ -14,9 +14,9 @@
       "lastSuccessfulCount": 275
     },
     "remember": {
-      "consecutiveFailureDays": 8,
-      "lastFailureDate": "2026-12-23",
-      "lastFailureReason": "re:member scrape failed: Could not find stores array in page data",
+      "consecutiveFailureDays": 9,
+      "lastFailureDate": "2026-12-24",
+      "lastFailureReason": "re:member scrape failed: ETIMEDOUT: Unable to connect. Is the computer able to access the url?",
       "lastSuccessfulCount": 146
     },
     "dnb": {
@@ -50,8 +50,8 @@
       "lastSuccessfulCount": 130
     },
     "spareborsen": {
-      "consecutiveFailureDays": 2,
-      "lastFailureDate": "2026-12-23",
+      "consecutiveFailureDays": 3,
+      "lastFailureDate": "2026-12-24",
       "lastFailureReason": "Sparebørsen sitemap fetch failed: The operation timed out.",
       "lastSuccessfulCount": 408
     },
@@ -65,7 +65,7 @@
       "consecutiveFailureDays": 0,
       "lastFailureDate": null,
       "lastFailureReason": null,
-      "lastSuccessfulCount": 183
+      "lastSuccessfulCount": 181
     }
   }
 }
