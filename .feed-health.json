@@ -5,7 +5,7 @@
       "consecutiveFailureDays": 0,
       "lastFailureDate": null,
       "lastFailureReason": null,
-      "lastSuccessfulCount": 263
+      "lastSuccessfulCount": 262
     },
     "sas": {
       "consecutiveFailureDays": 0,
@@ -14,9 +14,9 @@
       "lastSuccessfulCount": 275
     },
     "remember": {
-      "consecutiveFailureDays": 9,
-      "lastFailureDate": "2026-12-24",
-      "lastFailureReason": "re:member scrape failed: ETIMEDOUT: Unable to connect. Is the computer able to access the url?",
+      "consecutiveFailureDays": 10,
+      "lastFailureDate": "2026-12-25",
+      "lastFailureReason": "re:member scrape failed: Could not find stores array in page data",
       "lastSuccessfulCount": 146
     },
     "dnb": {
@@ -50,10 +50,10 @@
       "lastSuccessfulCount": 130
     },
     "spareborsen": {
-      "consecutiveFailureDays": 3,
-      "lastFailureDate": "2026-12-24",
-      "lastFailureReason": "Sparebørsen sitemap fetch failed: The operation timed out.",
-      "lastSuccessfulCount": 408
+      "consecutiveFailureDays": 0,
+      "lastFailureDate": null,
+      "lastFailureReason": null,
+      "lastSuccessfulCount": 407
     },
     "opra": {
       "consecutiveFailureDays": 0,
