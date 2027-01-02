@@ -2,12 +2,16 @@
  * Greasemonkey/Tampermonkey fetch adapter using GM.xmlHttpRequest
  */
 
-import type { FetchAdapter, FetchResponse } from "./types.js";
+import type { BlockyDisableResult, FetchAdapter, FetchResponse } from "./types.js";
+import type { BlockyStatus } from "../core/blocky.js";
+import { CONFIG } from "../config/constants.js";
+import { buildBlockyDisableUrl, buildBlockyStatusUrl } from "../core/blocky.js";
 
 // GM API declarations
 interface GMXMLHttpRequestDetails {
   method: string;
   url: string;
+  nocache?: boolean;
   onload?: (response: GMXMLHttpResponse) => void;
   onerror?: () => void;
   ontimeout?: () => void;
@@ -20,7 +24,7 @@ interface GMXMLHttpResponse {
 }
 
 declare const GM: {
-  xmlHttpRequest(details: GMXMLHttpRequestDetails): void;
+  xmlHttpRequest(details: GMXMLHttpRequestDetails): unknown;
 };
 
 declare function GM_xmlhttpRequest(details: GMXMLHttpRequestDetails): void;
@@ -28,12 +32,13 @@ declare function GM_xmlhttpRequest(details: GMXMLHttpRequestDetails): void;
 /**
  * Wrapper around GM.xmlHttpRequest that returns a Promise
  */
-function gmFetch(url: string, timeout = 10000): Promise<FetchResponse> {
+function gmFetch(url: string, timeout = 10000, nocache = false): Promise<FetchResponse> {
   return new Promise((resolve, reject) => {
     const details: GMXMLHttpRequestDetails = {
       method: "GET",
       url,
       timeout,
+      nocache,
       onload: (response) => {
         resolve({
           ok: response.status >= 200 && response.status < 300,
@@ -47,7 +52,7 @@ function gmFetch(url: string, timeout = 10000): Promise<FetchResponse> {
 
     // Try GM.xmlHttpRequest first (Greasemonkey 4+), fall back to GM_xmlhttpRequest
     if (typeof GM !== "undefined" && GM.xmlHttpRequest) {
-      GM.xmlHttpRequest(details);
+      Promise.resolve(GM.xmlHttpRequest(details)).catch(() => {});
     } else if (typeof GM_xmlhttpRequest === "function") {
       GM_xmlhttpRequest(details);
     } else {
@@ -96,7 +101,7 @@ export class GMFetch implements FetchAdapter {
     try {
       // For userscript, use regular fetch with no-cors mode
       // no-referrer: the ad network must not learn which shop the user is on
-      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", signal });
+      await fetch(url, { mode: "no-cors", referrerPolicy: "no-referrer", cache: "no-store", signal });
       return false;
     } catch (err) {
       if (
@@ -109,6 +114,56 @@ export class GMFetch implements FetchAdapter {
         return false;
       }
       return true;
+    }
+  }
+
+  async getBlockyStatus(baseUrl: string): Promise<BlockyStatus | null> {
+    const endpoint = buildBlockyStatusUrl(baseUrl);
+    if (!endpoint) {
+      return null;
+    }
+    try {
+      const response = await gmFetch(endpoint, CONFIG.blockyStatusTimeout, true);
+      if (!response.ok) {
+        return null;
+      }
+      const parsed = JSON.parse(response.data) as Partial<BlockyStatus> | null;
+      if (!parsed || typeof parsed.enabled !== "boolean") {
+        return null;
+      }
+      return {
+        enabled: parsed.enabled,
+        autoEnableInSec:
+          typeof parsed.autoEnableInSec === "number" ? parsed.autoEnableInSec : undefined,
+        disabledGroups: Array.isArray(parsed.disabledGroups)
+          ? parsed.disabledGroups.filter((g): g is string => typeof g === "string")
+          : undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async disableBlocky(
+    baseUrl: string,
+    duration?: string,
+    groups?: string
+  ): Promise<BlockyDisableResult> {
+    const endpoint = buildBlockyDisableUrl(baseUrl, duration, groups);
+    if (!endpoint) {
+      return { ok: false, error: "Invalid Blocky configuration" };
+    }
+    try {
+      const response = await gmFetch(endpoint, CONFIG.blockyTimeout, true);
+      if (!response.ok) {
+        return { ok: false, error: `HTTP ${response.status}` };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Network error",
+      };
     }
   }
 }

@@ -20,6 +20,29 @@ import { createReminderNotification } from "../ui/views/reminder.js";
 import { createServiceSelector } from "../ui/views/service-selector.js";
 import { STORAGE_KEYS } from "../config/constants.js";
 import { SERVICES_FALLBACK } from "../config/services.js";
+import {
+  DEFAULT_BLOCKY_DURATION,
+  normalizeBlockyDuration,
+  normalizeBlockyGroups,
+  normalizeBlockyUrl,
+} from "../core/blocky.js";
+
+declare function GM_registerMenuCommand(name: string, callback: () => void): void;
+declare const GM: {
+  registerMenuCommand?: (name: string, callback: () => void) => void;
+};
+
+function registerMenuCommand(label: string, callback: () => void): void {
+  try {
+    if (typeof GM_registerMenuCommand === "function") {
+      GM_registerMenuCommand(label, callback);
+    } else if (typeof GM !== "undefined" && typeof GM.registerMenuCommand === "function") {
+      GM.registerMenuCommand(label, callback);
+    }
+  } catch {
+    // Menu commands not supported in this userscript manager
+  }
+}
 
 // Immediate IIFE for early bailout
 (async function () {
@@ -40,6 +63,91 @@ import { SERVICES_FALLBACK } from "../config/services.js";
   };
   const { storage, sessionStorage, fetcher, i18n } = adapters;
 
+  let activeSettings: import("../core/settings.js").Settings | null = null;
+
+  // Register Violentmonkey/Tampermonkey menu commands so Blocky can be configured
+  // or disabled from the userscript menu on any page.
+  registerMenuCommand(i18n.getMessage("disableBlocky"), async () => {
+    const url = await storage.get<string | null>(STORAGE_KEYS.blockyUrl, null);
+    if (!url) {
+      alert(i18n.getMessage("blockyUrlInvalid"));
+      return;
+    }
+    const duration = await storage.get<string>(
+      STORAGE_KEYS.blockyDuration,
+      DEFAULT_BLOCKY_DURATION
+    );
+    const groups = await storage.get<string>(STORAGE_KEYS.blockyGroups, "");
+    const res = await fetcher.disableBlocky(url, duration, groups);
+    if (res.ok) {
+      alert(
+        duration
+          ? `${i18n.getMessage("disableBlockyFor", duration)}: OK`
+          : `${i18n.getMessage("disableBlocky")}: OK`
+      );
+    } else {
+      alert(`${i18n.getMessage("blockyDisableFailed")}${res.error ? ` (${res.error})` : ""}`);
+    }
+  });
+
+  registerMenuCommand(`${i18n.getMessage("blockyLabel")}…`, async () => {
+    const currentUrl = (await storage.get<string | null>(STORAGE_KEYS.blockyUrl, null)) || "";
+    const rawUrl = prompt(`${i18n.getMessage("blockyUrlLabel")} (${i18n.getMessage("blockyUrlPlaceholder")})`, currentUrl);
+    if (rawUrl === null) return;
+
+    if (!rawUrl.trim()) {
+      if (activeSettings) {
+        await activeSettings.setBlockyUrl(null);
+        await activeSettings.setBlockyGroups("");
+      } else {
+        await storage.remove([STORAGE_KEYS.blockyUrl, STORAGE_KEYS.blockyGroups]);
+      }
+      alert(i18n.getMessage("blockyRemoved"));
+      return;
+    }
+
+    const normalizedUrl = normalizeBlockyUrl(rawUrl);
+    if (!normalizedUrl) {
+      alert(i18n.getMessage("blockyUrlInvalid"));
+      return;
+    }
+
+    const currentDuration = await storage.get<string>(
+      STORAGE_KEYS.blockyDuration,
+      DEFAULT_BLOCKY_DURATION
+    );
+    const rawDuration = prompt(
+      `${i18n.getMessage("blockyDurationLabel")} (f.eks. 5m, tomt = permanent)`,
+      currentDuration
+    );
+    if (rawDuration === null) return;
+    const normalizedDuration = normalizeBlockyDuration(rawDuration);
+    if (normalizedDuration === null) {
+      alert(i18n.getMessage("blockyDurationInvalid"));
+      return;
+    }
+
+    const currentGroups = await storage.get<string>(STORAGE_KEYS.blockyGroups, "");
+    const rawGroups = prompt(i18n.getMessage("blockyGroupsPlaceholder"), currentGroups);
+    if (rawGroups === null) return;
+    const normalizedGroups = normalizeBlockyGroups(rawGroups);
+
+    if (activeSettings) {
+      await activeSettings.setBlockyUrl(normalizedUrl);
+      await activeSettings.setBlockyDuration(normalizedDuration);
+      await activeSettings.setBlockyGroups(normalizedGroups);
+    } else {
+      await storage.set(STORAGE_KEYS.blockyUrl, normalizedUrl);
+      await storage.set(STORAGE_KEYS.blockyDuration, normalizedDuration);
+      if (normalizedGroups) {
+        await storage.set(STORAGE_KEYS.blockyGroups, normalizedGroups);
+      } else {
+        await storage.remove([STORAGE_KEYS.blockyGroups]);
+      }
+    }
+    alert(i18n.getMessage("blockySaved"));
+  });
+
   // Most pages need nothing from us; decide that before touching the page's storage
   const gate = await evaluatePageGate(storage, currentHost, currentPathname);
   if (gate.skip) {
@@ -57,6 +165,7 @@ import { SERVICES_FALLBACK } from "../config/services.js";
   if (result.status === "blocked") {
     return;
   }
+  activeSettings = result.settings;
 
   // Check for first-run setup flow.
   // Re-read setup state when the pre-fetch snapshot says setup is incomplete so

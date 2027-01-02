@@ -303,7 +303,10 @@ function getUserscriptHeader(): string {
 // @grant        GM.deleteValue
 // @grant        GM.xmlHttpRequest
 // @grant        GM_setClipboard
+// @grant        GM_registerMenuCommand
+// @grant        GM.registerMenuCommand
 // @connect      raw.githubusercontent.com
+// @connect      *
 // @run-at       document-start
 // @downloadURL  https://github.com/kristofferR/BonusVarsler/raw/main/BonusVarsler.user.js
 // @updateURL    https://github.com/kristofferR/BonusVarsler/raw/main/BonusVarsler.user.js

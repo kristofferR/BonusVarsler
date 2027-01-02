@@ -380,5 +380,62 @@
   },
   "infoInstruction2": {
     "message": "Vérifiez les conditions de la réduction"
+  },
+  "disableBlocky": {
+    "message": "Désactiver Blocky"
+  },
+  "disableBlockyFor": {
+    "message": "Désactiver Blocky ($DURATION$)",
+    "placeholders": {
+      "duration": {
+        "content": "$1",
+        "example": "5m"
+      }
+    }
+  },
+  "disablingBlocky": {
+    "message": "Désactivation de Blocky..."
+  },
+  "blockyDisabledRecheck": {
+    "message": "Blocky désactivé. Revérifiez ou désactivez le bloqueur du navigateur."
+  },
+  "blockyDisableFailed": {
+    "message": "Impossible de joindre Blocky"
+  },
+  "blockyLabel": {
+    "message": "Blocky DNS"
+  },
+  "blockyDescription": {
+    "message": "Affiche un bouton pour désactiver temporairement Blocky lorsqu'un bloqueur de publicités est détecté."
+  },
+  "blockyUrlLabel": {
+    "message": "URL Blocky"
+  },
+  "blockyUrlPlaceholder": {
+    "message": "http://192.168.1.2:4000"
+  },
+  "blockyDurationLabel": {
+    "message": "Durée"
+  },
+  "blockyGroupsLabel": {
+    "message": "Groupes"
+  },
+  "blockyGroupsPlaceholder": {
+    "message": "Groupes (optionnel, ex. ads)"
+  },
+  "blockyHint": {
+    "message": "URL et durée (ex. 5m, vide = permanent)."
+  },
+  "blockyUrlInvalid": {
+    "message": "URL invalide. Utilisez http:// ou https://."
+  },
+  "blockyDurationInvalid": {
+    "message": "Durée invalide. Utilisez ex. 30s, 5m ou 1h."
+  },
+  "blockySaved": {
+    "message": "Paramètres Blocky enregistrés"
+  },
+  "blockyRemoved": {
+    "message": "Blocky supprimé"
   }
 }

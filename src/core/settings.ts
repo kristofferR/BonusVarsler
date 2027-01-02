@@ -16,6 +16,7 @@ import {
 } from "../config/constants.js";
 export { SETTINGS_STORAGE_KEYS };
 import { getDefaultEnabledServices } from "../config/services.js";
+import { DEFAULT_BLOCKY_DURATION } from "./blocky.js";
 
 // Maximum number of site-specific positions to store (to prevent unbounded growth)
 const MAX_SITE_POSITIONS = 100;
@@ -33,6 +34,9 @@ export interface SettingsCache {
   setupShowCount: number;
   spennId: string | null;
   language: string;
+  blockyUrl: string | null;
+  blockyDuration: string;
+  blockyGroups: string;
 }
 
 export function createDefaultSettings(): SettingsCache {
@@ -49,6 +53,9 @@ export function createDefaultSettings(): SettingsCache {
     setupShowCount: 0,
     spennId: null,
     language: "no",
+    blockyUrl: null,
+    blockyDuration: DEFAULT_BLOCKY_DURATION,
+    blockyGroups: "",
   };
 }
 
@@ -246,6 +253,16 @@ export class Settings {
     const rawLanguage = read<unknown>(STORAGE_KEYS.language, "no");
     this.cache.language =
       typeof rawLanguage === "string" && rawLanguage.length > 0 ? rawLanguage : "no";
+
+    const rawBlockyUrl = read<unknown>(STORAGE_KEYS.blockyUrl, null);
+    this.cache.blockyUrl = typeof rawBlockyUrl === "string" ? rawBlockyUrl : null;
+
+    const rawBlockyDuration = read<unknown>(STORAGE_KEYS.blockyDuration, DEFAULT_BLOCKY_DURATION);
+    this.cache.blockyDuration =
+      typeof rawBlockyDuration === "string" ? rawBlockyDuration : DEFAULT_BLOCKY_DURATION;
+
+    const rawBlockyGroups = read<unknown>(STORAGE_KEYS.blockyGroups, "");
+    this.cache.blockyGroups = typeof rawBlockyGroups === "string" ? rawBlockyGroups : "";
   }
 
   // ==================
@@ -511,5 +528,45 @@ export class Settings {
     } else {
       await this.storage.remove([STORAGE_KEYS.spennId]);
     }
+  }
+
+  // ==================
+  // Blocky DNS
+  // ==================
+
+  getBlockyUrl(): string | null {
+    return this.cache.blockyUrl;
+  }
+
+  /** Store a normalized Blocky base URL, or null to forget it. */
+  async setBlockyUrl(url: string | null): Promise<void> {
+    if (url) {
+      await this.storage.set(STORAGE_KEYS.blockyUrl, url);
+    } else {
+      await this.storage.remove([STORAGE_KEYS.blockyUrl]);
+    }
+    this.cache.blockyUrl = url;
+  }
+
+  getBlockyDuration(): string {
+    return this.cache.blockyDuration;
+  }
+
+  async setBlockyDuration(duration: string): Promise<void> {
+    await this.storage.set(STORAGE_KEYS.blockyDuration, duration);
+    this.cache.blockyDuration = duration;
+  }
+
+  getBlockyGroups(): string {
+    return this.cache.blockyGroups;
+  }
+
+  async setBlockyGroups(groups: string): Promise<void> {
+    if (groups) {
+      await this.storage.set(STORAGE_KEYS.blockyGroups, groups);
+    } else {
+      await this.storage.remove([STORAGE_KEYS.blockyGroups]);
+    }
+    this.cache.blockyGroups = groups;
   }
 }
